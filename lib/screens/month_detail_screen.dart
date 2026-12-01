@@ -7,6 +7,7 @@ import '../services/rasb_file_service.dart';
 import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
+import 'card_expenses_screen.dart';
 import 'category_expenses_screen.dart';
 
 class MonthDetailScreen extends StatelessWidget {
@@ -166,6 +167,16 @@ class MonthDetailScreen extends StatelessWidget {
                               label: Expense.cardRoy,
                               amount: royCardTotal,
                               color: Colors.blueGrey.shade700,
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => CardExpensesScreen(
+                                      cardName: Expense.cardRoy,
+                                      cycle: cycle,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                           Expanded(
@@ -173,6 +184,16 @@ class MonthDetailScreen extends StatelessWidget {
                               label: Expense.cardShany,
                               amount: shanyCardTotal,
                               color: Colors.purple.shade700,
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => CardExpensesScreen(
+                                      cardName: Expense.cardShany,
+                                      cycle: cycle,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -209,46 +230,61 @@ class _MiniBreakdownStat extends StatelessWidget {
   final String label;
   final double amount;
   final Color color;
+  final VoidCallback? onTap;
 
   const _MiniBreakdownStat({
     required this.label,
     required this.amount,
     required this.color,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 4,
-          height: 28,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 28,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(2),
               ),
-              Text(
-                AppFormatters.formatShekel(amount),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  Text(
+                    AppFormatters.formatShekel(amount),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            if (onTap != null)
+              Icon(
+                Icons.chevron_right,
+                size: 16,
+                color: color.withValues(alpha: 0.7),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

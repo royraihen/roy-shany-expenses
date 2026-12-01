@@ -6,6 +6,7 @@ import 'package:expense_tracker/models/billing_cycle.dart';
 import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/providers/expense_provider.dart';
 import 'package:expense_tracker/screens/add_expense_screen.dart';
+import 'package:expense_tracker/screens/card_expenses_screen.dart';
 import 'package:expense_tracker/services/auto_sync_service.dart';
 import 'package:expense_tracker/utils/formatters.dart';
 
@@ -122,5 +123,29 @@ void main() {
 
     // After selecting Home, label updates to guide user input for Home
     expect(find.text('2. Home → Expense Details *'), findsOneWidget);
+  });
+
+  testWidgets('CardExpensesScreen renders card summary and All Time toggle',
+      (tester) async {
+    const cycle = BillingCycle(startYear: 2026, startMonth: 11);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ExpenseProvider(),
+        child: const MaterialApp(
+          home: CardExpensesScreen(
+            cardName: Expense.cardRoy,
+            cycle: cycle,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text("Roy's Card • 10.11 - 9.12"), findsOneWidget);
+    expect(find.text("Roy's Card Total (10.11 - 9.12)"), findsOneWidget);
+
+    await tester.tap(find.text('All Time'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Roy's Card • All Time"), findsOneWidget);
   });
 }

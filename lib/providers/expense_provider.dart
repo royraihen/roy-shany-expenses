@@ -351,11 +351,26 @@ class ExpenseProvider extends ChangeNotifier {
         .fold(0.0, (sum, item) => sum + item.amount);
   }
 
+  /// Returns expenses paid using [cardName]. If [cycle] is provided, filters to that cycle;
+  /// otherwise returns all-time expenses on that card.
+  List<Expense> expensesForCard(String cardName, {BillingCycle? cycle}) {
+    final normalized = cardName.trim().toLowerCase();
+    return _allExpenses.where((e) {
+      if (e.creditCardUsed.trim().toLowerCase() != normalized) return false;
+      if (cycle != null && !cycle.contains(e.timestamp)) return false;
+      return true;
+    }).toList();
+  }
+
+  /// Card total in a specific [cycle] (or all time if [cycle] is null).
+  double cardTotal(String cardName, {BillingCycle? cycle}) {
+    return expensesForCard(cardName, cycle: cycle)
+        .fold(0.0, (sum, item) => sum + item.amount);
+  }
+
   /// Card total in a specific billing [cycle].
   double cardTotalForCycle(String cardName, BillingCycle cycle) {
-    return expensesForCycle(cycle)
-        .where((e) => e.creditCardUsed.toLowerCase() == cardName.toLowerCase())
-        .fold(0.0, (sum, item) => sum + item.amount);
+    return cardTotal(cardName, cycle: cycle);
   }
 
   double get currentCycleTotal => totalForCycle(currentCycle);

@@ -11,6 +11,7 @@ import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/pairing_dialog.dart';
 import 'add_expense_screen.dart';
+import 'card_expenses_screen.dart';
 import 'category_expenses_screen.dart';
 import 'history_screen.dart';
 import 'person_expenses_screen.dart';
@@ -210,6 +211,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       MaterialPageRoute(
         builder: (_) => CategoryExpensesScreen(
           category: category,
+          cycle: cycle,
+        ),
+      ),
+    );
+  }
+
+  void _openCardDetails(
+    BuildContext context,
+    String cardName,
+    BillingCycle cycle,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CardExpensesScreen(
+          cardName: cardName,
           cycle: cycle,
         ),
       ),
@@ -598,13 +614,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Credit Cards & Balance Summary',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF334155),
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Credit Cards & Balance Summary',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF334155),
+                                  ),
+                                ),
+                                Text(
+                                  'Tap a card',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 10),
                             Row(
@@ -614,6 +642,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     cardName: Expense.cardRoy,
                                     amount: royCardSpend,
                                     color: Colors.blueGrey.shade700,
+                                    onTap: () => _openCardDetails(
+                                      context,
+                                      Expense.cardRoy,
+                                      currentCycle,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -622,6 +655,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     cardName: Expense.cardShany,
                                     amount: shanyCardSpend,
                                     color: Colors.purple.shade700,
+                                    onTap: () => _openCardDetails(
+                                      context,
+                                      Expense.cardShany,
+                                      currentCycle,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -975,46 +1013,65 @@ class _CardTotalChip extends StatelessWidget {
   final String cardName;
   final double amount;
   final Color color;
+  final VoidCallback onTap;
 
   const _CardTotalChip({
     required this.cardName,
     required this.amount,
     required this.color,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.credit_card, size: 18, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  cardName,
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-                Text(
-                  AppFormatters.formatShekel(amount),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-              ],
-            ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.25)),
           ),
-        ],
+          child: Row(
+            children: [
+              Icon(Icons.credit_card, size: 18, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cardName,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      AppFormatters.formatShekel(amount),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: color.withValues(alpha: 0.75),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
