@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/expense.dart';
 import '../providers/expense_provider.dart';
+import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import 'month_detail_screen.dart';
 
@@ -15,11 +17,12 @@ class HistoryScreen extends StatelessWidget {
       ),
       body: Consumer<ExpenseProvider>(
         builder: (context, provider, _) {
-          final summaries = provider.allMonthSummaries;
+          final summaries = provider.allCycleSummaries;
+          final currentCycle = provider.currentCycle;
 
           if (summaries.isEmpty) {
             return const Center(
-              child: Text('No monthly history available yet.'),
+              child: Text('No billing cycle history available yet.'),
             );
           }
 
@@ -28,9 +31,7 @@ class HistoryScreen extends StatelessWidget {
             itemCount: summaries.length,
             itemBuilder: (context, index) {
               final item = summaries[index];
-              final monthLabel = AppFormatters.formatMonthYear(item.monthDate);
-              final isCurrentMonth = item.year == provider.now.year &&
-                  item.month == provider.now.month;
+              final isCurrentCycle = item.cycle == currentCycle;
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -44,10 +45,7 @@ class HistoryScreen extends StatelessWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => MonthDetailScreen(
-                          year: item.year,
-                          month: item.month,
-                        ),
+                        builder: (_) => MonthDetailScreen(cycle: item.cycle),
                       ),
                     );
                   },
@@ -66,7 +64,7 @@ class HistoryScreen extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: const Icon(
-                                Icons.calendar_month,
+                                Icons.date_range,
                                 color: Color(0xFF0F766E),
                               ),
                             ),
@@ -77,14 +75,17 @@ class HistoryScreen extends StatelessWidget {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(
-                                        monthLabel,
-                                        style: const TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.bold,
+                                      Flexible(
+                                        child: Text(
+                                          item.cycle.fullLabel,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                      if (isCurrentMonth) ...[
+                                      if (isCurrentCycle) ...[
                                         const SizedBox(width: 8),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
@@ -123,7 +124,7 @@ class HistoryScreen extends StatelessWidget {
                             Text(
                               AppFormatters.formatShekel(item.totalAmount),
                               style: const TextStyle(
-                                fontSize: 18,
+                                fontSize: 17,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFF0F172A),
                               ),
@@ -136,30 +137,31 @@ class HistoryScreen extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: Expense.categories.map((cat) {
+                            final meta = CategoryStyle.of(cat);
+                            final catAmt = item.categoryTotals[cat] ?? 0.0;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: meta.color.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                               child: Text(
-                                'Roy: ${AppFormatters.formatShekel(item.royTotal)}',
-                                style: const TextStyle(
-                                  fontSize: 13,
+                                '${meta.name}: ${AppFormatters.formatShekel(catAmt, compactIfWhole: true)}',
+                                style: TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF2563EB),
+                                  color: meta.color,
                                 ),
                               ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                'Shany: ${AppFormatters.formatShekel(item.shanyTotal)}',
-                                textAlign: TextAlign.end,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFFDB2777),
-                                ),
-                              ),
-                            ),
-                          ],
+                            );
+                          }).toList(),
                         ),
                       ],
                     ),

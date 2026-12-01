@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
@@ -8,14 +9,12 @@ import '../widgets/expense_tile.dart';
 
 class PersonExpensesScreen extends StatelessWidget {
   final String spenderName;
-  final int year;
-  final int month;
+  final BillingCycle cycle;
 
   const PersonExpensesScreen({
     super.key,
     required this.spenderName,
-    required this.year,
-    required this.month,
+    required this.cycle,
   });
 
   bool get _isRoy =>
@@ -26,17 +25,15 @@ class PersonExpensesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final monthDate = DateTime(year, month, 1);
-    final monthTitle = AppFormatters.formatMonthYear(monthDate);
+    final cycleTitle = cycle.shortLabel;
 
     return Consumer<ExpenseProvider>(
       builder: (context, provider, _) {
-        final expenses = provider.expensesForPersonInMonth(
+        final expenses = provider.expensesForPersonInCycle(
           spenderName,
-          year,
-          month,
+          cycle,
         );
-        final total = provider.personTotalForMonth(spenderName, year, month);
+        final total = provider.personTotalForCycle(spenderName, cycle);
         final royCardTotal = expenses
             .where(
               (e) =>
@@ -54,17 +51,17 @@ class PersonExpensesScreen extends StatelessWidget {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text("$spenderName's Spending • $monthTitle"),
+            title: Text("$spenderName's Spending • $cycleTitle"),
             actions: [
               if (expenses.isNotEmpty)
                 IconButton(
                   tooltip:
-                      "Share $spenderName's .rasb budget file for $monthTitle",
+                      "Share $spenderName's .rasb budget file for $cycleTitle",
                   icon: const Icon(Icons.ios_share),
                   onPressed: () async {
                     await RasbFileService.shareMultipleExpenses(
                       expenses,
-                      label: '${spenderName}_$monthTitle',
+                      label: '${spenderName}_${cycle.fullLabel}',
                     );
                   },
                 ),
@@ -91,7 +88,7 @@ class PersonExpensesScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "$spenderName's Total ($monthTitle)",
+                      "$spenderName's Total (${cycle.fullLabel})",
                       style: const TextStyle(
                         color: Colors.white70,
                         fontSize: 14,
@@ -150,7 +147,7 @@ class PersonExpensesScreen extends StatelessWidget {
                 child: expenses.isEmpty
                     ? Center(
                         child: Text(
-                          'No expenses recorded for $spenderName in $monthTitle.',
+                          'No expenses recorded for $spenderName in $cycleTitle.',
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                       )

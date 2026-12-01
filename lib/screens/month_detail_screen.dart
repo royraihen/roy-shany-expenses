@@ -1,76 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
+import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
+import 'category_expenses_screen.dart';
 
 class MonthDetailScreen extends StatelessWidget {
-  final int year;
-  final int month;
+  final BillingCycle cycle;
 
   const MonthDetailScreen({
     super.key,
-    required this.year,
-    required this.month,
+    required this.cycle,
   });
 
   @override
   Widget build(BuildContext context) {
-    final monthDate = DateTime(year, month, 1);
-    final monthTitle = AppFormatters.formatMonthYear(monthDate);
+    final cycleTitle = cycle.fullLabel;
 
     return Consumer<ExpenseProvider>(
       builder: (context, provider, _) {
-        final allMonthExpenses = provider.expensesForMonth(year, month);
-        final royExpenses = provider.expensesForPersonInMonth(
+        final allCycleExpenses = provider.expensesForCycle(cycle);
+        final royExpenses = provider.expensesForPersonInCycle(
           Expense.spenderRoy,
-          year,
-          month,
+          cycle,
         );
-        final shanyExpenses = provider.expensesForPersonInMonth(
+        final shanyExpenses = provider.expensesForPersonInCycle(
           Expense.spenderShany,
-          year,
-          month,
+          cycle,
         );
 
-        final total = provider.totalForMonth(year, month);
-        final royTotal = provider.personTotalForMonth(
+        final total = provider.totalForCycle(cycle);
+        final royTotal = provider.personTotalForCycle(
           Expense.spenderRoy,
-          year,
-          month,
+          cycle,
         );
-        final shanyTotal = provider.personTotalForMonth(
+        final shanyTotal = provider.personTotalForCycle(
           Expense.spenderShany,
-          year,
-          month,
+          cycle,
         );
-        final royCardTotal = provider.cardTotalForMonth(
+        final royCardTotal = provider.cardTotalForCycle(
           Expense.cardRoy,
-          year,
-          month,
+          cycle,
         );
-        final shanyCardTotal = provider.cardTotalForMonth(
+        final shanyCardTotal = provider.cardTotalForCycle(
           Expense.cardShany,
-          year,
-          month,
+          cycle,
         );
 
         return DefaultTabController(
           length: 2,
           child: Scaffold(
             appBar: AppBar(
-              title: Text(monthTitle),
+              title: Text(cycleTitle),
               actions: [
-                if (allMonthExpenses.isNotEmpty)
+                if (allCycleExpenses.isNotEmpty)
                   IconButton(
-                    tooltip: 'Share all $monthTitle expenses as .rasb file',
+                    tooltip: 'Share all $cycleTitle expenses as .rasb file',
                     icon: const Icon(Icons.ios_share),
                     onPressed: () async {
                       await RasbFileService.shareMultipleExpenses(
-                        allMonthExpenses,
-                        label: monthTitle,
+                        allCycleExpenses,
+                        label: cycleTitle,
                       );
                     },
                   ),
@@ -90,7 +84,7 @@ class MonthDetailScreen extends StatelessWidget {
             ),
             body: Column(
               children: [
-                // Monthly Breakdown Summary Header
+                // Cycle Breakdown Summary Header
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.fromLTRB(16, 14, 16, 8),
@@ -101,12 +95,13 @@ class MonthDetailScreen extends StatelessWidget {
                     border: Border.all(color: Colors.grey.shade200),
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            'Total Month Spend',
+                            'Total Cycle Spend',
                             style: TextStyle(
                               fontSize: 14,
                               color: Colors.black54,
@@ -123,26 +118,47 @@ class MonthDetailScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const Divider(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _MiniBreakdownStat(
-                              label: "Roy's Spend",
-                              amount: royTotal,
-                              color: const Color(0xFF2563EB),
+                      const Divider(height: 18),
+                      // Pressable Category Breakdown Chips for this Cycle
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: Expense.categories.map((cat) {
+                          final meta = CategoryStyle.of(cat);
+                          final catAmt =
+                              provider.categoryTotal(cat, cycle: cycle);
+                          return ActionChip(
+                            avatar: Icon(
+                              meta.icon,
+                              size: 16,
+                              color: meta.color,
                             ),
-                          ),
-                          Expanded(
-                            child: _MiniBreakdownStat(
-                              label: "Shany's Spend",
-                              amount: shanyTotal,
-                              color: const Color(0xFFDB2777),
+                            label: Text(
+                              '${meta.name}: ${AppFormatters.formatShekel(catAmt, compactIfWhole: true)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: meta.color,
+                              ),
                             ),
-                          ),
-                        ],
+                            backgroundColor: meta.color.withValues(alpha: 0.08),
+                            side: BorderSide(
+                              color: meta.color.withValues(alpha: 0.25),
+                            ),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => CategoryExpensesScreen(
+                                    category: cat,
+                                    cycle: cycle,
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        }).toList(),
                       ),
-                      const SizedBox(height: 10),
+                      const Divider(height: 18),
                       Row(
                         children: [
                           Expanded(
@@ -170,12 +186,12 @@ class MonthDetailScreen extends StatelessWidget {
                       _PersonPurchaseList(
                         spenderName: Expense.spenderRoy,
                         expenses: royExpenses,
-                        monthTitle: monthTitle,
+                        cycleTitle: cycleTitle,
                       ),
                       _PersonPurchaseList(
                         spenderName: Expense.spenderShany,
                         expenses: shanyExpenses,
-                        monthTitle: monthTitle,
+                        cycleTitle: cycleTitle,
                       ),
                     ],
                   ),
@@ -240,12 +256,12 @@ class _MiniBreakdownStat extends StatelessWidget {
 class _PersonPurchaseList extends StatelessWidget {
   final String spenderName;
   final List<Expense> expenses;
-  final String monthTitle;
+  final String cycleTitle;
 
   const _PersonPurchaseList({
     required this.spenderName,
     required this.expenses,
-    required this.monthTitle,
+    required this.cycleTitle,
   });
 
   @override
@@ -253,7 +269,7 @@ class _PersonPurchaseList extends StatelessWidget {
     if (expenses.isEmpty) {
       return Center(
         child: Text(
-          "No purchases recorded for $spenderName in $monthTitle.",
+          "No purchases recorded for $spenderName in $cycleTitle.",
           style: TextStyle(color: Colors.grey.shade600),
         ),
       );

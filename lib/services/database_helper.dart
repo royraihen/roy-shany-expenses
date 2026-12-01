@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import 'platform_helper.dart';
 
@@ -17,13 +18,26 @@ class DatabaseHelper {
     return _database!;
   }
 
+  Future<void> _ensureCategoryColumn(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(expenses)');
+    final hasCategory = columns.any((col) => col['name'] == 'category');
+    if (!hasCategory) {
+      await db.execute(
+        "ALTER TABLE expenses ADD COLUMN category TEXT NOT NULL DEFAULT 'Home'",
+      );
+    }
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category)',
+    );
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'roy_shany_expenses.db');
 
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE expenses (
@@ -31,6 +45,7 @@ class DatabaseHelper {
             spenderName TEXT NOT NULL,
             amount REAL NOT NULL,
             timestamp TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Home',
             reason TEXT NOT NULL,
             creditCardUsed TEXT NOT NULL
           )
@@ -41,12 +56,20 @@ class DatabaseHelper {
         await db.execute(
           'CREATE INDEX idx_expenses_spender ON expenses(spenderName)',
         );
+        await db.execute(
+          'CREATE INDEX idx_expenses_category ON expenses(category)',
+        );
         await db.execute('''
           CREATE TABLE IF NOT EXISTS app_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
           )
         ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _ensureCategoryColumn(db);
+        }
       },
       onOpen: (db) async {
         await db.execute('''
@@ -55,6 +78,7 @@ class DatabaseHelper {
             value TEXT NOT NULL
           )
         ''');
+        await _ensureCategoryColumn(db);
       },
     );
   }
@@ -119,32 +143,29 @@ class DatabaseHelper {
     return true;
   }
 
-  /// Queries all expenses for a specific [year] and [month] (1-12), ordered newest first.
-  Future<List<Expense>> getExpensesByMonth(int year, int month) async {
+  /// Queries all expenses for a specific 10th-to-9th [cycle], ordered newest first.
+  Future<List<Expense>> getExpensesByCycle(BillingCycle cycle) async {
     if (kIsWeb) {
       final list = await _getWebExpenses();
-      return list
-          .where((e) => e.timestamp.year == year && e.timestamp.month == month)
-          .toList();
+      return list.where((e) => cycle.contains(e.timestamp)).toList();
     }
     final db = await database;
-    final startOfMonth = DateTime(year, month, 1).toIso8601String();
-    final startOfNextMonth = DateTime(year, month + 1, 1).toIso8601String();
+    final startOfCycle = cycle.startDate.toIso8601String();
+    final endOfCycle = cycle.exclusiveEndDate.toIso8601String();
 
     final maps = await db.query(
       'expenses',
       where: 'timestamp >= ? AND timestamp < ?',
-      whereArgs: [startOfMonth, startOfNextMonth],
+      whereArgs: [startOfCycle, endOfCycle],
       orderBy: 'timestamp DESC',
     );
     return maps.map(Expense.fromMap).toList();
   }
 
-  /// Queries expenses for a specific [spenderName] in a given [year] and [month].
-  Future<List<Expense>> getExpensesByPersonAndMonth(
+  /// Queries expenses for a specific [spenderName] in a given [cycle].
+  Future<List<Expense>> getExpensesByPersonAndCycle(
     String spenderName,
-    int year,
-    int month,
+    BillingCycle cycle,
   ) async {
     if (kIsWeb) {
       final list = await _getWebExpenses();
@@ -152,19 +173,18 @@ class DatabaseHelper {
           .where(
             (e) =>
                 e.spenderName.toLowerCase() == spenderName.toLowerCase() &&
-                e.timestamp.year == year &&
-                e.timestamp.month == month,
+                cycle.contains(e.timestamp),
           )
           .toList();
     }
     final db = await database;
-    final startOfMonth = DateTime(year, month, 1).toIso8601String();
-    final startOfNextMonth = DateTime(year, month + 1, 1).toIso8601String();
+    final startOfCycle = cycle.startDate.toIso8601String();
+    final endOfCycle = cycle.exclusiveEndDate.toIso8601String();
 
     final maps = await db.query(
       'expenses',
       where: 'spenderName = ? AND timestamp >= ? AND timestamp < ?',
-      whereArgs: [spenderName, startOfMonth, startOfNextMonth],
+      whereArgs: [spenderName, startOfCycle, endOfCycle],
       orderBy: 'timestamp DESC',
     );
     return maps.map(Expense.fromMap).toList();

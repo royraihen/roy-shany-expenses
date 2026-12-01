@@ -1,30 +1,29 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import '../services/auto_sync_service.dart';
 import '../services/database_helper.dart';
 import '../services/rasb_file_service.dart';
 import '../utils/formatters.dart';
 
-class MonthSummary {
-  final int year;
-  final int month;
+class CycleSummary {
+  final BillingCycle cycle;
   final double totalAmount;
   final double royTotal;
   final double shanyTotal;
+  final Map<String, double> categoryTotals;
   final int transactionCount;
 
-  const MonthSummary({
-    required this.year,
-    required this.month,
+  const CycleSummary({
+    required this.cycle,
     required this.totalAmount,
     required this.royTotal,
     required this.shanyTotal,
+    required this.categoryTotals,
     required this.transactionCount,
   });
-
-  DateTime get monthDate => DateTime(year, month, 1);
 }
 
 class SyncResult {
@@ -158,14 +157,14 @@ class ExpenseProvider extends ChangeNotifier {
           final e = newlyImportedExpenses.first;
           title =
               '💸 ${e.spenderName} added ${AppFormatters.formatShekel(e.amount)}';
-          body = '${e.reason} • ${e.creditCardUsed}';
+          body = '${e.category} → ${e.reason} • ${e.creditCardUsed}';
         } else {
           title = '💸 ${newlyImportedExpenses.length} New Expenses Synced';
           body = newlyImportedExpenses
               .take(3)
               .map(
                 (e) =>
-                    '${e.spenderName}: ${AppFormatters.formatShekel(e.amount)} (${e.reason})',
+                    '${e.spenderName}: ${AppFormatters.formatShekel(e.amount)} (${e.category} → ${e.reason})',
               )
               .join(', ');
         }
@@ -290,91 +289,112 @@ class ExpenseProvider extends ChangeNotifier {
     return json.encode(expenses.map((e) => e.toMap()).toList());
   }
 
-  /// Returns expenses for a given [year] and [month].
-  List<Expense> expensesForMonth(int year, int month) {
-    return _allExpenses
-        .where((e) => e.timestamp.year == year && e.timestamp.month == month)
-        .toList();
+  /// Active 10th-to-9th billing cycle (e.g., 10.11 - 9.12).
+  BillingCycle get currentCycle => BillingCycle.fromDate(now);
+
+  /// Returns expenses belonging to a given 10th-to-9th [cycle].
+  List<Expense> expensesForCycle(BillingCycle cycle) {
+    return _allExpenses.where((e) => cycle.contains(e.timestamp)).toList();
   }
 
-  /// Returns current month's expenses.
-  List<Expense> get currentMonthExpenses {
-    final current = now;
-    return expensesForMonth(current.year, current.month);
+  /// Returns current billing cycle's expenses (10th to 9th).
+  List<Expense> get currentCycleExpenses => expensesForCycle(currentCycle);
+
+  /// Returns expenses for a given [category]. If [cycle] is provided, filters to that cycle;
+  /// otherwise returns all-time expenses for that category.
+  List<Expense> expensesForCategory(String category, {BillingCycle? cycle}) {
+    final normalized = Expense.normalizeCategory(category).toLowerCase();
+    return _allExpenses.where((e) {
+      if (e.category.toLowerCase() != normalized) return false;
+      if (cycle != null && !cycle.contains(e.timestamp)) return false;
+      return true;
+    }).toList();
   }
 
-  /// Returns expenses for a given person in a specific month.
-  List<Expense> expensesForPersonInMonth(
+  /// Category total spending in a specific [cycle] (or all time if [cycle] is null).
+  double categoryTotal(String category, {BillingCycle? cycle}) {
+    return expensesForCategory(category, cycle: cycle)
+        .fold(0.0, (sum, item) => sum + item.amount);
+  }
+
+  /// Category total spending in the current 10th-to-9th cycle.
+  double categoryTotalForCurrentCycle(String category) =>
+      categoryTotal(category, cycle: currentCycle);
+
+  /// Number of expenses in [category] during the current 10th-to-9th cycle.
+  int categoryCountForCurrentCycle(String category) =>
+      expensesForCategory(category, cycle: currentCycle).length;
+
+  /// Returns expenses for a given person in a specific billing [cycle].
+  List<Expense> expensesForPersonInCycle(
     String spenderName,
-    int year,
-    int month,
+    BillingCycle cycle,
   ) {
     return _allExpenses
         .where(
           (e) =>
               e.spenderName.toLowerCase() == spenderName.toLowerCase() &&
-              e.timestamp.year == year &&
-              e.timestamp.month == month,
+              cycle.contains(e.timestamp),
         )
         .toList();
   }
 
-  /// Total spending in a specific month.
-  double totalForMonth(int year, int month) {
-    return expensesForMonth(year, month)
+  /// Total spending in a specific billing [cycle].
+  double totalForCycle(BillingCycle cycle) {
+    return expensesForCycle(cycle)
         .fold(0.0, (sum, item) => sum + item.amount);
   }
 
-  /// Person's total spending in a specific month.
-  double personTotalForMonth(String spenderName, int year, int month) {
-    return expensesForPersonInMonth(spenderName, year, month)
+  /// Person's total spending in a specific billing [cycle].
+  double personTotalForCycle(String spenderName, BillingCycle cycle) {
+    return expensesForPersonInCycle(spenderName, cycle)
         .fold(0.0, (sum, item) => sum + item.amount);
   }
 
-  /// Card total in a specific month.
-  double cardTotalForMonth(String cardName, int year, int month) {
-    return expensesForMonth(year, month)
+  /// Card total in a specific billing [cycle].
+  double cardTotalForCycle(String cardName, BillingCycle cycle) {
+    return expensesForCycle(cycle)
         .where((e) => e.creditCardUsed.toLowerCase() == cardName.toLowerCase())
         .fold(0.0, (sum, item) => sum + item.amount);
   }
 
-  double get currentMonthTotal => totalForMonth(now.year, now.month);
+  double get currentCycleTotal => totalForCycle(currentCycle);
 
-  double get royCurrentMonthTotal =>
-      personTotalForMonth(Expense.spenderRoy, now.year, now.month);
+  double get royCurrentCycleTotal =>
+      personTotalForCycle(Expense.spenderRoy, currentCycle);
 
-  double get shanyCurrentMonthTotal =>
-      personTotalForMonth(Expense.spenderShany, now.year, now.month);
+  double get shanyCurrentCycleTotal =>
+      personTotalForCycle(Expense.spenderShany, currentCycle);
 
-  double get royCardCurrentMonthTotal =>
-      cardTotalForMonth(Expense.cardRoy, now.year, now.month);
+  double get royCardCurrentCycleTotal =>
+      cardTotalForCycle(Expense.cardRoy, currentCycle);
 
-  double get shanyCardCurrentMonthTotal =>
-      cardTotalForMonth(Expense.cardShany, now.year, now.month);
+  double get shanyCardCurrentCycleTotal =>
+      cardTotalForCycle(Expense.cardShany, currentCycle);
 
-  /// Generates a chronological list of all months that have expenses (plus the current month).
-  List<MonthSummary> get allMonthSummaries {
-    final Map<String, List<Expense>> grouped = {};
-    final current = now;
-    final currentKey =
-        '${current.year}-${current.month.toString().padLeft(2, '0')}';
-    grouped[currentKey] = [];
+  /// Generates a chronological list (newest first) of all 10th-to-9th billing cycles
+  /// that have expenses, always including the current active billing cycle.
+  List<CycleSummary> get allCycleSummaries {
+    final Map<BillingCycle, List<Expense>> grouped = {};
+    final activeCycle = currentCycle;
+    grouped[activeCycle] = [];
 
     for (final expense in _allExpenses) {
-      final key =
-          '${expense.timestamp.year}-${expense.timestamp.month.toString().padLeft(2, '0')}';
-      grouped.putIfAbsent(key, () => []).add(expense);
+      final cycle = BillingCycle.fromDate(expense.timestamp);
+      grouped.putIfAbsent(cycle, () => []).add(expense);
     }
 
-    final List<MonthSummary> summaries = grouped.entries.map((entry) {
-      final parts = entry.key.split('-');
-      final year = int.parse(parts[0]);
-      final month = int.parse(parts[1]);
+    final List<CycleSummary> summaries = grouped.entries.map((entry) {
+      final cycle = entry.key;
       final items = entry.value;
 
       double total = 0;
       double roy = 0;
       double shany = 0;
+      final Map<String, double> catTotals = {
+        for (final cat in Expense.categories) cat: 0.0,
+      };
+
       for (final e in items) {
         total += e.amount;
         if (e.spenderName.toLowerCase() == Expense.spenderRoy.toLowerCase()) {
@@ -383,23 +403,21 @@ class ExpenseProvider extends ChangeNotifier {
             Expense.spenderShany.toLowerCase()) {
           shany += e.amount;
         }
+        final cat = Expense.normalizeCategory(e.category);
+        catTotals[cat] = (catTotals[cat] ?? 0.0) + e.amount;
       }
 
-      return MonthSummary(
-        year: year,
-        month: month,
+      return CycleSummary(
+        cycle: cycle,
         totalAmount: total,
         royTotal: roy,
         shanyTotal: shany,
+        categoryTotals: catTotals,
         transactionCount: items.length,
       );
     }).toList();
 
-    summaries.sort((a, b) {
-      final yearCmp = b.year.compareTo(a.year);
-      if (yearCmp != 0) return yearCmp;
-      return b.month.compareTo(a.month);
-    });
+    summaries.sort((a, b) => b.cycle.compareTo(a.cycle));
 
     return summaries;
   }

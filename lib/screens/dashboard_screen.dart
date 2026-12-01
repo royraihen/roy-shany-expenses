@@ -2,13 +2,16 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
+import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/pairing_dialog.dart';
 import 'add_expense_screen.dart';
+import 'category_expenses_screen.dart';
 import 'history_screen.dart';
 import 'person_expenses_screen.dart';
 
@@ -82,7 +85,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         (e) => Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
-                            '• ${e.spenderName}: ${AppFormatters.formatShekel(e.amount)} — ${e.reason} (${e.creditCardUsed})',
+                            '• [${e.category}] ${e.reason}: ${AppFormatters.formatShekel(e.amount)} (${e.spenderName}, ${e.creditCardUsed})',
                             style: const TextStyle(fontSize: 13.5),
                           ),
                         ),
@@ -183,14 +186,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void _openPersonDetails(BuildContext context, String spenderName) {
-    final now = context.read<ExpenseProvider>().now;
+  void _openPersonDetails(
+    BuildContext context,
+    String spenderName,
+    BillingCycle cycle,
+  ) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PersonExpensesScreen(
           spenderName: spenderName,
-          year: now.year,
-          month: now.month,
+          cycle: cycle,
+        ),
+      ),
+    );
+  }
+
+  void _openCategoryDetails(
+    BuildContext context,
+    String category,
+    BillingCycle cycle,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CategoryExpensesScreen(
+          category: category,
+          cycle: cycle,
         ),
       ),
     );
@@ -234,14 +254,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           });
         }
 
-        final now = provider.now;
-        final currentMonthTitle = AppFormatters.formatMonthYear(now);
-        final totalSpend = provider.currentMonthTotal;
-        final roySpend = provider.royCurrentMonthTotal;
-        final shanySpend = provider.shanyCurrentMonthTotal;
-        final royCardSpend = provider.royCardCurrentMonthTotal;
-        final shanyCardSpend = provider.shanyCardCurrentMonthTotal;
-        final currentExpenses = provider.currentMonthExpenses;
+        final currentCycle = provider.currentCycle;
+        final cycleTitle = currentCycle.shortLabel;
+        final totalSpend = provider.currentCycleTotal;
+        final roySpend = provider.royCurrentCycleTotal;
+        final shanySpend = provider.shanyCurrentCycleTotal;
+        final royCardSpend = provider.royCardCurrentCycleTotal;
+        final shanyCardSpend = provider.shanyCardCurrentCycleTotal;
+        final currentExpenses = provider.currentCycleExpenses;
 
         final maxPersonSpend = math.max(roySpend, shanySpend);
         final royRatio = maxPersonSpend > 0 ? (roySpend / maxPersonSpend) : 0.0;
@@ -302,7 +322,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 96),
                     children: [
-                      // Total Current Month Spend Hero Card
+                      // Total Current Billing Cycle (10th to 9th) Hero Card
                       Container(
                         margin: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                         padding: const EdgeInsets.all(22),
@@ -328,12 +348,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  '$currentMonthTitle Total Spending',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
+                                Expanded(
+                                  child: Text(
+                                    'Cycle $cycleTitle Total',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
                                 ),
                                 Container(
@@ -366,7 +388,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 letterSpacing: -0.5,
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Billing period: ${currentCycle.fullLabel}',
+                              style: const TextStyle(
+                                color: Colors.white60,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
                             Row(
                               children: [
                                 Expanded(
@@ -412,7 +442,80 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
 
-                      // Interactive Visual Bars Section (Roy vs Shany)
+                      // Interactive 4 Main Categories Grid (Shany, Roy, Adam, Home)
+                      Container(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.grey.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Categories',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  'Tap a category for expenses',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            GridView.count(
+                              crossAxisCount: 2,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: 1.42,
+                              children: Expense.categories.map((cat) {
+                                final meta = CategoryStyle.of(cat);
+                                final catTotal =
+                                    provider.categoryTotalForCurrentCycle(cat);
+                                final catCount =
+                                    provider.categoryCountForCurrentCycle(cat);
+                                final shareRatio = totalSpend > 0
+                                    ? (catTotal / totalSpend).clamp(0.0, 1.0)
+                                    : 0.0;
+                                final sharePct = totalSpend > 0
+                                    ? ((catTotal / totalSpend) * 100).round()
+                                    : 0;
+
+                                return _CategoryDashboardCard(
+                                  meta: meta,
+                                  amount: catTotal,
+                                  itemCount: catCount,
+                                  shareRatio: shareRatio,
+                                  sharePercentage: sharePct,
+                                  onTap: () => _openCategoryDetails(
+                                    context,
+                                    cat,
+                                    currentCycle,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Interactive Visual Bars Section (Paid By: Roy vs Shany)
                       Container(
                         margin: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -430,9 +533,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'Monthly Spending by Person',
-                                  style: TextStyle(
+                                Text(
+                                  'Paid By ($cycleTitle)',
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -458,6 +561,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               onTap: () => _openPersonDetails(
                                 context,
                                 Expense.spenderRoy,
+                                currentCycle,
                               ),
                             ),
                             const SizedBox(height: 16),
@@ -472,6 +576,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               onTap: () => _openPersonDetails(
                                 context,
                                 Expense.spenderShany,
+                                currentCycle,
                               ),
                             ),
                           ],
@@ -532,14 +637,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
 
-                      // Recent Current Month Expenses Header
+                      // Recent Current Billing Cycle Expenses Header
                       Padding(
                         padding: const EdgeInsets.fromLTRB(18, 16, 12, 4),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              '$currentMonthTitle Expenses',
+                              '$cycleTitle Expenses',
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -550,11 +655,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 onPressed: () async {
                                   await RasbFileService.shareMultipleExpenses(
                                     currentExpenses,
-                                    label: currentMonthTitle,
+                                    label: currentCycle.fullLabel,
                                   );
                                 },
                                 icon: const Icon(Icons.ios_share, size: 16),
-                                label: const Text('Share Month .rasb'),
+                                label: const Text('Share Cycle .rasb'),
                               ),
                           ],
                         ),
@@ -575,7 +680,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                'No expenses recorded for $currentMonthTitle yet.',
+                                'No expenses recorded for $cycleTitle yet.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 15,
@@ -584,7 +689,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Tap "+ Add Expense" to save & share a .rasb file, or tap any .rasb file in WhatsApp to auto-import!',
+                                'Tap "+ Add Expense" to select a category and record an expense.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 13,
@@ -615,6 +720,127 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _CategoryDashboardCard extends StatelessWidget {
+  final CategoryMeta meta;
+  final double amount;
+  final int itemCount;
+  final double shareRatio;
+  final int sharePercentage;
+  final VoidCallback onTap;
+
+  const _CategoryDashboardCard({
+    required this.meta,
+    required this.amount,
+    required this.itemCount,
+    required this.shareRatio,
+    required this.sharePercentage,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: meta.color.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: meta.color.withValues(alpha: 0.24)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: meta.color,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      meta.icon,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      meta.name,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: meta.color,
+                  ),
+                ],
+              ),
+              Text(
+                AppFormatters.formatShekel(amount, compactIfWhole: true),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: meta.color,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: shareRatio == 0 ? 0.0 : shareRatio,
+                      minHeight: 5,
+                      backgroundColor: meta.color.withValues(alpha: 0.14),
+                      valueColor: AlwaysStoppedAnimation<Color>(meta.color),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '$itemCount item${itemCount == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade700,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        '$sharePercentage%',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: meta.color,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -720,7 +946,7 @@ class _InteractiveSpenderBar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '$sharePercentage% of monthly total',
+                    '$sharePercentage% of cycle total',
                     style: TextStyle(
                       fontSize: 12,
                       color: Colors.grey.shade700,
@@ -810,7 +1036,7 @@ class _BalanceInsightBanner extends StatelessWidget {
 
     String text;
     if (diff < 0.01) {
-      text = 'Roy and Shany are completely even this month!';
+      text = 'Roy and Shany are completely even this cycle!';
     } else if (roySpend > shanySpend) {
       text =
           'Roy spent ${AppFormatters.formatShekel(diff)} more • 50/50 balance: ${AppFormatters.formatShekel(halfDiff)}';

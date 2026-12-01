@@ -98,14 +98,14 @@ class RasbFileService {
     final link = AutoSyncService.buildOneTapSyncUrl([expense]);
     final formattedAmount = AppFormatters.formatShekel(expense.amount);
     final text =
-        '💸 ${expense.spenderName} spent $formattedAmount on ${expense.reason} (${expense.creditCardUsed})\n'
+        '💸 ${expense.spenderName} spent $formattedAmount on [${expense.category}] ${expense.reason} (${expense.creditCardUsed})\n'
         'Tap to open & sync:\n$link';
 
     await SharePlus.instance.share(
       ShareParams(
         text: text,
         subject:
-            '${expense.spenderName}: $formattedAmount - ${expense.reason}',
+            '${expense.spenderName}: $formattedAmount - ${expense.category}: ${expense.reason}',
       ),
     );
   }
@@ -113,6 +113,7 @@ class RasbFileService {
   /// Creates a `.rasb` (Roy and Shany Budget) file for a single [Expense]
   /// and opens the native share sheet so it can be sent via WhatsApp, etc.
   static Future<void> shareSingleExpense(Expense expense) async {
+    final safeCategory = _sanitizeFileName(expense.category);
     final safeReason = _sanitizeFileName(expense.reason);
     final safeSpender = _sanitizeFileName(expense.spenderName);
     final amountStr = expense.amount == expense.amount.roundToDouble()
@@ -120,7 +121,7 @@ class RasbFileService {
         : expense.amount.toStringAsFixed(2).replaceAll('.', '_');
 
     final fileName =
-        '${safeSpender}_${amountStr}ILS_$safeReason.$fileExtension';
+        '${safeSpender}_${amountStr}ILS_${safeCategory}_$safeReason.$fileExtension';
 
     final payloadMap = {
       'format': 'rasb',
@@ -132,7 +133,7 @@ class RasbFileService {
 
     final content = const JsonEncoder.withIndent('  ').convert(payloadMap);
     final subject =
-        '${expense.spenderName}: ${AppFormatters.formatShekel(expense.amount)} - ${expense.reason}';
+        '${expense.spenderName}: ${AppFormatters.formatShekel(expense.amount)} - ${expense.category}: ${expense.reason}';
 
     await shareRasbBytes(
       fileName: fileName,

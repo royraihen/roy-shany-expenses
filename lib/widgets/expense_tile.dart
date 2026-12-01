@@ -4,16 +4,19 @@ import 'package:provider/provider.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
+import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 
 class ExpenseTile extends StatelessWidget {
   final Expense expense;
   final bool showSpenderBadge;
+  final bool showCategoryBadge;
 
   const ExpenseTile({
     super.key,
     required this.expense,
     this.showSpenderBadge = true,
+    this.showCategoryBadge = true,
   });
 
   bool get _isRoy =>
@@ -26,6 +29,7 @@ class ExpenseTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isRoyCard =
         expense.creditCardUsed.toLowerCase() == Expense.cardRoy.toLowerCase();
+    final catMeta = CategoryStyle.of(expense.category);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -41,16 +45,11 @@ class ExpenseTile extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 22,
-              backgroundColor: _personColor.withValues(alpha: 0.12),
-              child: Text(
-                expense.spenderName.isNotEmpty
-                    ? expense.spenderName[0].toUpperCase()
-                    : '?',
-                style: TextStyle(
-                  color: _personColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
+              backgroundColor: catMeta.color.withValues(alpha: 0.14),
+              child: Icon(
+                catMeta.icon,
+                color: catMeta.color,
+                size: 22,
               ),
             ),
             const SizedBox(width: 12),
@@ -59,6 +58,7 @@ class ExpenseTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Text(
@@ -69,6 +69,7 @@ class ExpenseTile extends StatelessWidget {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         AppFormatters.formatShekel(expense.amount),
                         style: const TextStyle(
@@ -81,10 +82,43 @@ class ExpenseTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Wrap(
-                    spacing: 8,
+                    spacing: 6,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (showCategoryBadge)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: catMeta.color.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: catMeta.color.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                catMeta.icon,
+                                size: 12,
+                                color: catMeta.color,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                catMeta.name,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: catMeta.color,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (showSpenderBadge)
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -92,13 +126,13 @@ class ExpenseTile extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: _personColor.withValues(alpha: 0.1),
+                            color: _personColor.withValues(alpha: 0.09),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            expense.spenderName,
+                            'By ${expense.spenderName}',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: _personColor,
                             ),
@@ -129,7 +163,7 @@ class ExpenseTile extends StatelessWidget {
                             Text(
                               expense.creditCardUsed,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: isRoyCard
                                     ? Colors.blueGrey.shade800
@@ -178,7 +212,7 @@ class ExpenseTile extends StatelessWidget {
                     builder: (ctx) => AlertDialog(
                       title: const Text('Delete Expense?'),
                       content: Text(
-                        'Remove "${expense.reason}" (${AppFormatters.formatShekel(expense.amount)}) from this device?',
+                        'Remove "${catMeta.name} → ${expense.reason}" (${AppFormatters.formatShekel(expense.amount)}) from this device?',
                       ),
                       actions: [
                         TextButton(

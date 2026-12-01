@@ -2,13 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import '../models/billing_cycle.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
+import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 
 class AddExpenseScreen extends StatefulWidget {
-  const AddExpenseScreen({super.key});
+  final String? initialCategory;
+
+  const AddExpenseScreen({
+    super.key,
+    this.initialCategory,
+  });
 
   @override
   State<AddExpenseScreen> createState() => _AddExpenseScreenState();
@@ -18,28 +25,30 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _formKey = GlobalKey<FormState>();
   final _amountController = TextEditingController();
   final _reasonController = TextEditingController();
+  final _reasonFocusNode = FocusNode();
 
+  String? _selectedCategory;
+  bool _showCategoryValidationError = false;
   String _selectedSpender = Expense.spenderRoy;
   String? _selectedCreditCard;
   bool _showCreditCardValidationError = false;
   DateTime _selectedDate = DateTime.now();
   bool _isSaving = false;
 
-  static const List<String> _quickReasons = [
-    'Groceries',
-    'Supermarket',
-    'Restaurant / Dining',
-    'Fuel / Gas',
-    'Bills & Utilities',
-    'Pharmacy',
-    'Coffee',
-    'Household',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialCategory != null &&
+        Expense.categories.contains(widget.initialCategory)) {
+      _selectedCategory = widget.initialCategory;
+    }
+  }
 
   @override
   void dispose() {
     _amountController.dispose();
     _reasonController.dispose();
+    _reasonFocusNode.dispose();
     super.dispose();
   }
 
@@ -73,15 +82,18 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     required bool openShareWindow,
     bool shareAsRasbFile = false,
   }) async {
+    final isCategorySelected =
+        _selectedCategory != null && _selectedCategory!.isNotEmpty;
     final isFormValid = _formKey.currentState?.validate() ?? false;
     final isCardSelected =
         _selectedCreditCard != null && _selectedCreditCard!.isNotEmpty;
 
     setState(() {
+      _showCategoryValidationError = !isCategorySelected;
       _showCreditCardValidationError = !isCardSelected;
     });
 
-    if (!isFormValid || !isCardSelected) {
+    if (!isCategorySelected || !isFormValid || !isCardSelected) {
       return;
     }
 
@@ -98,6 +110,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         spenderName: _selectedSpender,
         amount: parsedAmount,
         timestamp: _selectedDate,
+        category: _selectedCategory!,
         reason: _reasonController.text.trim(),
         creditCardUsed: _selectedCreditCard!,
       );
@@ -110,7 +123,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Saved & auto-synced: ${expense.spenderName} spent ${AppFormatters.formatShekel(expense.amount)} on ${expense.reason}',
+            'Saved & auto-synced: ${expense.category} → ${expense.reason} (${AppFormatters.formatShekel(expense.amount)})',
           ),
           behavior: SnackBarBehavior.floating,
           backgroundColor: Colors.green.shade700,
@@ -146,6 +159,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedCycle = BillingCycle.fromDate(_selectedDate);
+    final selectedCatMeta = _selectedCategory != null
+        ? CategoryStyle.of(_selectedCategory!)
+        : null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Add New Expense'),
@@ -156,37 +174,187 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              // Spender selection (Roy vs Shany)
+              // STEP 1: Category Selection (MANDATORY: Shany, Roy, Adam, Home)
               const Text(
-                'Spender',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                '1. Category *',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment<String>(
-                    value: Expense.spenderRoy,
-                    label: Text('Roy'),
-                    icon: Icon(Icons.person),
+              const SizedBox(height: 4),
+              Text(
+                'Choose a main category first, then enter the expense details below.',
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _showCategoryValidationError
+                        ? Theme.of(context).colorScheme.error
+                        : Colors.grey.shade300,
+                    width: _showCategoryValidationError ? 1.5 : 1,
                   ),
-                  ButtonSegment<String>(
-                    value: Expense.spenderShany,
-                    label: Text('Shany'),
-                    icon: Icon(Icons.person_outline),
+                ),
+                child: GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 2.35,
+                  children: Expense.categories.map((cat) {
+                    final meta = CategoryStyle.of(cat);
+                    final isSelected = _selectedCategory == cat;
+                    return Material(
+                      color: isSelected
+                          ? meta.color
+                          : meta.color.withValues(alpha: 0.07),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() {
+                            _selectedCategory = cat;
+                            _showCategoryValidationError = false;
+                          });
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) {
+                              _reasonFocusNode.requestFocus();
+                            }
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? meta.color
+                                  : meta.color.withValues(alpha: 0.28),
+                              width: isSelected ? 2 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                meta.icon,
+                                size: 22,
+                                color: isSelected ? Colors.white : meta.color,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  meta.name,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                              if (isSelected)
+                                const Icon(
+                                  Icons.check_circle,
+                                  size: 18,
+                                  color: Colors.white,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              if (_showCategoryValidationError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 12),
+                  child: Text(
+                    'Please select a category (Shany, Roy, Adam, or Home).',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 20),
+
+              // STEP 2: Expense Details / Reason (MANDATORY - Unlocked after category selection)
+              Row(
+                children: [
+                  Text(
+                    selectedCatMeta != null
+                        ? '2. ${selectedCatMeta.name} → Expense Details *'
+                        : '2. Expense Details *',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: selectedCatMeta?.color ?? const Color(0xFF0F172A),
+                    ),
                   ),
                 ],
-                selected: {_selectedSpender},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _selectedSpender = selection.first;
-                  });
-                },
+              ),
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: selectedCatMeta == null
+                    ? () {
+                        setState(() {
+                          _showCategoryValidationError = true;
+                        });
+                      }
+                    : null,
+                child: AbsorbPointer(
+                  absorbing: selectedCatMeta == null,
+                  child: TextFormField(
+                    controller: _reasonController,
+                    focusNode: _reasonFocusNode,
+                    enabled: selectedCatMeta != null,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: selectedCatMeta == null
+                          ? Colors.grey.shade100
+                          : Colors.white,
+                      hintText: selectedCatMeta != null
+                          ? selectedCatMeta.inputHint
+                          : 'Select a category above first...',
+                      prefixIcon: Icon(
+                        selectedCatMeta?.icon ?? Icons.lock_outline,
+                        color: selectedCatMeta?.color ?? Colors.grey.shade500,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: selectedCatMeta?.color ??
+                              const Color(0xFF0F766E),
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                    validator: (value) {
+                      if (_selectedCategory == null) {
+                        return 'Please select a category above first.';
+                      }
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please enter what this $_selectedCategory expense was for.';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
               ),
               const SizedBox(height: 22),
 
               // Amount field with Shekel symbol (₪)
               const Text(
-                'Amount (${AppFormatters.shekelSymbol})',
+                'Amount (${AppFormatters.shekelSymbol}) *',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
@@ -203,6 +371,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   fontWeight: FontWeight.bold,
                 ),
                 decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Colors.white,
                   prefixText: '${AppFormatters.shekelSymbol} ',
                   prefixStyle: const TextStyle(
                     fontSize: 22,
@@ -228,46 +398,31 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               ),
               const SizedBox(height: 22),
 
-              // Reason field (MANDATORY)
+              // Spender selection (Roy vs Shany)
               const Text(
-                'Reason *',
+                'Paid By',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              TextFormField(
-                controller: _reasonController,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: 'What was this expense for? (Mandatory)',
-                  prefixIcon: const Icon(Icons.receipt_long_outlined),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment<String>(
+                    value: Expense.spenderRoy,
+                    label: Text('Roy'),
+                    icon: Icon(Icons.person),
                   ),
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Reason is mandatory. You cannot save without entering a reason.';
-                  }
-                  return null;
+                  ButtonSegment<String>(
+                    value: Expense.spenderShany,
+                    label: Text('Shany'),
+                    icon: Icon(Icons.person_outline),
+                  ),
+                ],
+                selected: {_selectedSpender},
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _selectedSpender = selection.first;
+                  });
                 },
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: _quickReasons.map((suggestion) {
-                  return ActionChip(
-                    label: Text(
-                      suggestion,
-                      style: const TextStyle(fontSize: 12.5),
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _reasonController.text = suggestion;
-                      });
-                    },
-                  );
-                }).toList(),
               ),
               const SizedBox(height: 22),
 
@@ -277,9 +432,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(
+              Material(
+                color: Colors.white,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(
                     color: _showCreditCardValidationError
                         ? Theme.of(context).colorScheme.error
                         : Colors.grey.shade400,
@@ -336,8 +493,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ),
               const SizedBox(height: 22),
 
-              // Date & Time selector
+              // Date & Time selector (showing active 10th-to-9th cycle)
               ListTile(
+                tileColor: Colors.white,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 4,
@@ -351,13 +509,26 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   'Date & Time',
                   style: TextStyle(fontSize: 13, color: Colors.black54),
                 ),
-                subtitle: Text(
-                  AppFormatters.formatDateTime(_selectedDate),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppFormatters.formatDateTime(_selectedDate),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      'Billing cycle: ${selectedCycle.fullLabel}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF0F766E),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
                 trailing: TextButton(
                   onPressed: _pickDateTime,
@@ -366,7 +537,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               ),
               const SizedBox(height: 30),
 
-              // Primary Save & Auto-Sync button (0 extra steps needed!)
+              // Primary Save & Auto-Sync button
               SizedBox(
                 height: 54,
                 child: FilledButton.icon(

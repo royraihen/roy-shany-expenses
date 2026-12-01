@@ -7,10 +7,23 @@ class Expense {
   static const String cardRoy = "Roy's Card";
   static const String cardShany = "Shany's Card";
 
+  static const String categoryShany = 'Shany';
+  static const String categoryRoy = 'Roy';
+  static const String categoryAdam = 'Adam';
+  static const String categoryHome = 'Home';
+
+  static const List<String> categories = [
+    categoryShany,
+    categoryRoy,
+    categoryAdam,
+    categoryHome,
+  ];
+
   final String id;
   final String spenderName;
   final double amount;
   final DateTime timestamp;
+  final String category;
   final String reason;
   final String creditCardUsed;
 
@@ -19,9 +32,20 @@ class Expense {
     required this.spenderName,
     required this.amount,
     required this.timestamp,
+    this.category = categoryHome,
     required this.reason,
     required this.creditCardUsed,
   });
+
+  static String normalizeCategory(String? raw) {
+    final cleaned = (raw ?? '').trim().toLowerCase();
+    for (final cat in categories) {
+      if (cat.toLowerCase() == cleaned) {
+        return cat;
+      }
+    }
+    return categoryHome;
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -29,6 +53,7 @@ class Expense {
       'spenderName': spenderName,
       'amount': amount,
       'timestamp': timestamp.toIso8601String(),
+      'category': category,
       'reason': reason,
       'creditCardUsed': creditCardUsed,
     };
@@ -50,6 +75,7 @@ class Expense {
       spenderName: map['spenderName'].toString().trim(),
       amount: parsedAmount,
       timestamp: parsedTimestamp,
+      category: normalizeCategory(map['category']?.toString()),
       reason: map['reason'].toString().trim(),
       creditCardUsed: map['creditCardUsed'].toString().trim(),
     );
