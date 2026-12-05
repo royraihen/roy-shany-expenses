@@ -11,12 +11,22 @@ class Expense {
   static const String categoryRoy = 'Roy';
   static const String categoryAdam = 'Adam';
   static const String categoryHome = 'Home';
+  static const String categoryBills = 'Bills';
+
+  static const String billTypeOneTime = 'One time';
+  static const String billTypeRecurring = 'Recurring';
+
+  static const List<String> billTypes = [
+    billTypeOneTime,
+    billTypeRecurring,
+  ];
 
   static const List<String> categories = [
     categoryShany,
     categoryRoy,
     categoryAdam,
     categoryHome,
+    categoryBills,
   ];
 
   final String id;
@@ -24,6 +34,7 @@ class Expense {
   final double amount;
   final DateTime timestamp;
   final String category;
+  final String? billType;
   final String reason;
   final String creditCardUsed;
 
@@ -33,9 +44,18 @@ class Expense {
     required this.amount,
     required this.timestamp,
     this.category = categoryHome,
+    this.billType,
     required this.reason,
     required this.creditCardUsed,
   });
+
+  bool get isBill => category == categoryBills;
+
+  bool get isRecurringBill =>
+      isBill && effectiveBillType == billTypeRecurring;
+
+  String? get effectiveBillType =>
+      isBill ? normalizeBillType(billType) : null;
 
   static String normalizeCategory(String? raw) {
     final cleaned = (raw ?? '').trim().toLowerCase();
@@ -47,6 +67,14 @@ class Expense {
     return categoryHome;
   }
 
+  static String normalizeBillType(String? raw) {
+    final cleaned = (raw ?? '').trim().toLowerCase();
+    if (cleaned == billTypeRecurring.toLowerCase()) {
+      return billTypeRecurring;
+    }
+    return billTypeOneTime;
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -54,6 +82,7 @@ class Expense {
       'amount': amount,
       'timestamp': timestamp.toIso8601String(),
       'category': category,
+      'billType': effectiveBillType,
       'reason': reason,
       'creditCardUsed': creditCardUsed,
     };
@@ -70,12 +99,18 @@ class Expense {
         ? DateTime.fromMillisecondsSinceEpoch(rawTimestamp)
         : DateTime.parse(rawTimestamp.toString());
 
+    final normalizedCategory = normalizeCategory(map['category']?.toString());
+    final String? parsedBillType = normalizedCategory == categoryBills
+        ? normalizeBillType(map['billType']?.toString())
+        : null;
+
     return Expense(
       id: map['id'].toString().trim(),
       spenderName: map['spenderName'].toString().trim(),
       amount: parsedAmount,
       timestamp: parsedTimestamp,
-      category: normalizeCategory(map['category']?.toString()),
+      category: normalizedCategory,
+      billType: parsedBillType,
       reason: map['reason'].toString().trim(),
       creditCardUsed: map['creditCardUsed'].toString().trim(),
     );

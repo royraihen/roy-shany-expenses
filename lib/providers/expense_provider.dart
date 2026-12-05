@@ -155,16 +155,19 @@ class ExpenseProvider extends ChangeNotifier {
         final String body;
         if (newlyImportedExpenses.length == 1) {
           final e = newlyImportedExpenses.first;
+          final catLabel = e.effectiveBillType != null
+              ? '${e.category} (${e.effectiveBillType})'
+              : e.category;
           title =
               '💸 ${e.spenderName} added ${AppFormatters.formatShekel(e.amount)}';
-          body = '${e.category} → ${e.reason} • ${e.creditCardUsed}';
+          body = '$catLabel → ${e.reason} • ${e.creditCardUsed}';
         } else {
           title = '💸 ${newlyImportedExpenses.length} New Expenses Synced';
           body = newlyImportedExpenses
               .take(3)
               .map(
                 (e) =>
-                    '${e.spenderName}: ${AppFormatters.formatShekel(e.amount)} (${e.category} → ${e.reason})',
+                    '${e.spenderName}: ${AppFormatters.formatShekel(e.amount)} (${e.effectiveBillType != null ? '${e.category} - ${e.effectiveBillType}' : e.category} → ${e.reason})',
               )
               .join(', ');
         }

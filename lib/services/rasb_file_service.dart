@@ -97,15 +97,18 @@ class RasbFileService {
   static Future<void> shareOneTapWhatsAppSync(Expense expense) async {
     final link = AutoSyncService.buildOneTapSyncUrl([expense]);
     final formattedAmount = AppFormatters.formatShekel(expense.amount);
+    final categoryLabel = expense.effectiveBillType != null
+        ? '${expense.category} - ${expense.effectiveBillType}'
+        : expense.category;
     final text =
-        '💸 ${expense.spenderName} spent $formattedAmount on [${expense.category}] ${expense.reason} (${expense.creditCardUsed})\n'
+        '💸 ${expense.spenderName} spent $formattedAmount on [$categoryLabel] ${expense.reason} (${expense.creditCardUsed})\n'
         'Tap to open & sync:\n$link';
 
     await SharePlus.instance.share(
       ShareParams(
         text: text,
         subject:
-            '${expense.spenderName}: $formattedAmount - ${expense.category}: ${expense.reason}',
+            '${expense.spenderName}: $formattedAmount - $categoryLabel: ${expense.reason}',
       ),
     );
   }

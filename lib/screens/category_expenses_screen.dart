@@ -25,22 +25,33 @@ class CategoryExpensesScreen extends StatefulWidget {
 
 class _CategoryExpensesScreenState extends State<CategoryExpensesScreen> {
   bool _showAllTime = false;
+  String? _billTypeFilter; // null = All, 'One time', or 'Recurring'
 
   @override
   Widget build(BuildContext context) {
     final catMeta = CategoryStyle.of(widget.category);
+    final isBillsCategory = catMeta.name == Expense.categoryBills;
 
     return Consumer<ExpenseProvider>(
       builder: (context, provider, _) {
         final activeCycle = _showAllTime ? null : widget.cycle;
-        final expenses = provider.expensesForCategory(
+        final allCategoryExpenses = provider.expensesForCategory(
           catMeta.name,
           cycle: activeCycle,
         );
-        final total = provider.categoryTotal(
-          catMeta.name,
-          cycle: activeCycle,
-        );
+        final recurringTotal = allCategoryExpenses
+            .where((e) => e.isRecurringBill)
+            .fold(0.0, (sum, e) => sum + e.amount);
+        final oneTimeTotal = allCategoryExpenses
+            .where((e) => !e.isRecurringBill)
+            .fold(0.0, (sum, e) => sum + e.amount);
+
+        final expenses = isBillsCategory && _billTypeFilter != null
+            ? allCategoryExpenses
+                .where((e) => e.effectiveBillType == _billTypeFilter)
+                .toList()
+            : allCategoryExpenses;
+        final total = expenses.fold(0.0, (sum, e) => sum + e.amount);
         final royCardTotal = expenses
             .where(
               (e) =>
@@ -201,9 +212,60 @@ class _CategoryExpensesScreenState extends State<CategoryExpensesScreen> {
                         ),
                       ],
                     ),
+                    if (isBillsCategory) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _CategoryCardPill(
+                              label: Expense.billTypeOneTime,
+                              amount: oneTimeTotal,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _CategoryCardPill(
+                              label: Expense.billTypeRecurring,
+                              amount: recurringTotal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
+
+              if (isBillsCategory)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All'),
+                        selected: _billTypeFilter == null,
+                        onSelected: (_) =>
+                            setState(() => _billTypeFilter = null),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text(Expense.billTypeOneTime),
+                        selected: _billTypeFilter == Expense.billTypeOneTime,
+                        onSelected: (_) => setState(
+                          () => _billTypeFilter = Expense.billTypeOneTime,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text(Expense.billTypeRecurring),
+                        selected: _billTypeFilter == Expense.billTypeRecurring,
+                        onSelected: (_) => setState(
+                          () => _billTypeFilter = Expense.billTypeRecurring,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
 
               Padding(
                 padding: const EdgeInsets.symmetric(

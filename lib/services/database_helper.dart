@@ -31,13 +31,23 @@ class DatabaseHelper {
     );
   }
 
+  Future<void> _ensureBillTypeColumn(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(expenses)');
+    final hasBillType = columns.any((col) => col['name'] == 'billType');
+    if (!hasBillType) {
+      await db.execute(
+        'ALTER TABLE expenses ADD COLUMN billType TEXT',
+      );
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'roy_shany_expenses.db');
 
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE expenses (
@@ -46,6 +56,7 @@ class DatabaseHelper {
             amount REAL NOT NULL,
             timestamp TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'Home',
+            billType TEXT,
             reason TEXT NOT NULL,
             creditCardUsed TEXT NOT NULL
           )
@@ -70,6 +81,9 @@ class DatabaseHelper {
         if (oldVersion < 2) {
           await _ensureCategoryColumn(db);
         }
+        if (oldVersion < 3) {
+          await _ensureBillTypeColumn(db);
+        }
       },
       onOpen: (db) async {
         await db.execute('''
@@ -79,6 +93,7 @@ class DatabaseHelper {
           )
         ''');
         await _ensureCategoryColumn(db);
+        await _ensureBillTypeColumn(db);
       },
     );
   }

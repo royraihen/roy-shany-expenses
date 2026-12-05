@@ -28,6 +28,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _reasonFocusNode = FocusNode();
 
   String? _selectedCategory;
+  String _selectedBillType = Expense.billTypeOneTime;
   bool _showCategoryValidationError = false;
   String _selectedSpender = Expense.spenderRoy;
   String? _selectedCreditCard;
@@ -105,12 +106,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       final parsedAmount = double.parse(
         _amountController.text.trim().replaceAll(',', '.'),
       );
+      final isBills = _selectedCategory == Expense.categoryBills;
       final expense = Expense(
         id: const Uuid().v4(),
         spenderName: _selectedSpender,
         amount: parsedAmount,
         timestamp: _selectedDate,
         category: _selectedCategory!,
+        billType: isBills ? _selectedBillType : null,
         reason: _reasonController.text.trim(),
         creditCardUsed: _selectedCreditCard!,
       );
@@ -120,10 +123,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       await provider.addExpense(expense);
 
       if (!mounted) return;
+      final catDisplay = expense.effectiveBillType != null
+          ? '${expense.category} (${expense.effectiveBillType})'
+          : expense.category;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Saved & auto-synced: ${expense.category} → ${expense.reason} (${AppFormatters.formatShekel(expense.amount)})',
+            'Saved & auto-synced: $catDisplay → ${expense.reason} (${AppFormatters.formatShekel(expense.amount)})',
           ),
           behavior: SnackBarBehavior.floating,
           backgroundColor: Colors.green.shade700,
@@ -157,6 +163,73 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     }
   }
 
+  Widget _buildCategoryTile(String cat) {
+    final meta = CategoryStyle.of(cat);
+    final isSelected = _selectedCategory == cat;
+    return Material(
+      color: isSelected ? meta.color : meta.color.withValues(alpha: 0.07),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          setState(() {
+            final wasBills = _selectedCategory == Expense.categoryBills;
+            _selectedCategory = cat;
+            if (cat == Expense.categoryBills && !wasBills) {
+              _selectedBillType = Expense.billTypeOneTime;
+            }
+            _showCategoryValidationError = false;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _reasonFocusNode.requestFocus();
+            }
+          });
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? meta.color
+                  : meta.color.withValues(alpha: 0.28),
+              width: isSelected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                meta.icon,
+                size: 22,
+                color: isSelected ? Colors.white : meta.color,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  meta.name,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: isSelected
+                        ? Colors.white
+                        : const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              if (isSelected)
+                const Icon(
+                  Icons.check_circle,
+                  size: 18,
+                  color: Colors.white,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCycle = BillingCycle.fromDate(_selectedDate);
@@ -174,7 +247,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              // STEP 1: Category Selection (MANDATORY: Shany, Roy, Adam, Home)
+              // STEP 1: Category Selection (MANDATORY: Shany, Roy, Adam, Home, Bills)
               const Text(
                 '1. Category *',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -197,90 +270,109 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     width: _showCategoryValidationError ? 1.5 : 1,
                   ),
                 ),
-                child: GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 2.35,
-                  children: Expense.categories.map((cat) {
-                    final meta = CategoryStyle.of(cat);
-                    final isSelected = _selectedCategory == cat;
-                    return Material(
-                      color: isSelected
-                          ? meta.color
-                          : meta.color.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          setState(() {
-                            _selectedCategory = cat;
-                            _showCategoryValidationError = false;
-                          });
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) {
-                              _reasonFocusNode.requestFocus();
-                            }
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelected
-                                  ? meta.color
-                                  : meta.color.withValues(alpha: 0.28),
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                meta.icon,
-                                size: 22,
-                                color: isSelected ? Colors.white : meta.color,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  meta.name,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : const Color(0xFF0F172A),
-                                  ),
-                                ),
-                              ),
-                              if (isSelected)
-                                const Icon(
-                                  Icons.check_circle,
-                                  size: 18,
-                                  color: Colors.white,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
+                child: Column(
+                  children: [
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 2.65,
+                      children: Expense.categories
+                          .where((cat) => cat != Expense.categoryBills)
+                          .map((cat) => _buildCategoryTile(cat))
+                          .toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 48,
+                      width: double.infinity,
+                      child: _buildCategoryTile(Expense.categoryBills),
+                    ),
+                  ],
                 ),
               ),
               if (_showCategoryValidationError)
                 Padding(
                   padding: const EdgeInsets.only(top: 6, left: 12),
                   child: Text(
-                    'Please select a category (Shany, Roy, Adam, or Home).',
+                    'Please select a category (Shany, Roy, Adam, Home, or Bills).',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                       fontSize: 12.5,
                     ),
                   ),
                 ),
+
+              // Bill Type Radio Buttons (shown when Bills is selected; default: One time)
+              if (_selectedCategory == Expense.categoryBills) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Bill Type *',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4F46E5),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Material(
+                  color: Colors.white,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    side: BorderSide(
+                      color: const Color(0xFF4F46E5).withValues(alpha: 0.45),
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: RadioGroup<String>(
+                    groupValue: _selectedBillType,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() {
+                          _selectedBillType = value;
+                        });
+                      }
+                    },
+                    child: Column(
+                      children: [
+                        RadioListTile<String>(
+                          value: Expense.billTypeOneTime,
+                          title: const Text(
+                            Expense.billTypeOneTime,
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text(
+                            'Single payment bill',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          secondary: const Icon(
+                            Icons.event_available_rounded,
+                            color: Color(0xFF4F46E5),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        RadioListTile<String>(
+                          value: Expense.billTypeRecurring,
+                          title: const Text(
+                            Expense.billTypeRecurring,
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text(
+                            'Monthly / repeating bill',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          secondary: const Icon(
+                            Icons.repeat_rounded,
+                            color: Color(0xFF4F46E5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
 
               // STEP 2: Expense Details / Reason (MANDATORY - Unlocked after category selection)

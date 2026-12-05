@@ -119,6 +119,51 @@ class ExpenseTile extends StatelessWidget {
                             ],
                           ),
                         ),
+                      if (expense.effectiveBillType != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: expense.isRecurringBill
+                                ? const Color(0xFF4F46E5)
+                                    .withValues(alpha: 0.14)
+                                : Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: expense.isRecurringBill
+                                  ? const Color(0xFF4F46E5)
+                                      .withValues(alpha: 0.35)
+                                  : Colors.amber.shade300,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                expense.isRecurringBill
+                                    ? Icons.repeat_rounded
+                                    : Icons.event_available_rounded,
+                                size: 12,
+                                color: expense.isRecurringBill
+                                    ? const Color(0xFF4F46E5)
+                                    : Colors.amber.shade900,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                expense.effectiveBillType!,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: expense.isRecurringBill
+                                      ? const Color(0xFF4F46E5)
+                                      : Colors.amber.shade900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (showSpenderBadge)
                         Container(
                           padding: const EdgeInsets.symmetric(

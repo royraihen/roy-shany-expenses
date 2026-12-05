@@ -458,7 +458,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
 
-                      // Interactive 4 Main Categories Grid (Shany, Roy, Adam, Home)
+                      // Interactive 5 Main Categories Grid (Shany, Roy, Adam, Home + full-width Bills)
                       Container(
                         margin: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -500,7 +500,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               mainAxisSpacing: 10,
                               crossAxisSpacing: 10,
                               childAspectRatio: 1.42,
-                              children: Expense.categories.map((cat) {
+                              children: Expense.categories
+                                  .where((cat) => cat != Expense.categoryBills)
+                                  .map((cat) {
                                 final meta = CategoryStyle.of(cat);
                                 final catTotal =
                                     provider.categoryTotalForCurrentCycle(cat);
@@ -526,6 +528,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 );
                               }).toList(),
+                            ),
+                            const SizedBox(height: 10),
+                            Builder(
+                              builder: (context) {
+                                final billsMeta =
+                                    CategoryStyle.of(Expense.categoryBills);
+                                final billsList = provider.expensesForCategory(
+                                  Expense.categoryBills,
+                                  cycle: currentCycle,
+                                );
+                                final billsTotal =
+                                    provider.categoryTotalForCurrentCycle(
+                                  Expense.categoryBills,
+                                );
+                                final recurringCount = billsList
+                                    .where((e) => e.isRecurringBill)
+                                    .length;
+                                final oneTimeCount =
+                                    billsList.length - recurringCount;
+                                final billsRatio = totalSpend > 0
+                                    ? (billsTotal / totalSpend).clamp(0.0, 1.0)
+                                    : 0.0;
+                                final billsPct = totalSpend > 0
+                                    ? ((billsTotal / totalSpend) * 100).round()
+                                    : 0;
+                                final billsDetail = billsList.isEmpty
+                                    ? '0 items'
+                                    : '${billsList.length} item${billsList.length == 1 ? '' : 's'} ($recurringCount recurring • $oneTimeCount one time)';
+
+                                return _CategoryDashboardCard(
+                                  meta: billsMeta,
+                                  amount: billsTotal,
+                                  itemCount: billsList.length,
+                                  subtitleOverride: billsDetail,
+                                  shareRatio: billsRatio,
+                                  sharePercentage: billsPct,
+                                  compactHorizontal: true,
+                                  onTap: () => _openCategoryDetails(
+                                    context,
+                                    Expense.categoryBills,
+                                    currentCycle,
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -766,21 +812,28 @@ class _CategoryDashboardCard extends StatelessWidget {
   final CategoryMeta meta;
   final double amount;
   final int itemCount;
+  final String? subtitleOverride;
   final double shareRatio;
   final int sharePercentage;
+  final bool compactHorizontal;
   final VoidCallback onTap;
 
   const _CategoryDashboardCard({
     required this.meta,
     required this.amount,
     required this.itemCount,
+    this.subtitleOverride,
     required this.shareRatio,
     required this.sharePercentage,
+    this.compactHorizontal = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final subtitleText =
+        subtitleOverride ?? '$itemCount item${itemCount == 1 ? '' : 's'}';
+
     return Material(
       color: meta.color.withValues(alpha: 0.06),
       borderRadius: BorderRadius.circular(14),
@@ -823,6 +876,17 @@ class _CategoryDashboardCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (compactHorizontal) ...[
+                    Text(
+                      AppFormatters.formatShekel(amount, compactIfWhole: true),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: meta.color,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   Icon(
                     Icons.chevron_right,
                     size: 18,
@@ -830,15 +894,18 @@ class _CategoryDashboardCard extends StatelessWidget {
                   ),
                 ],
               ),
-              Text(
-                AppFormatters.formatShekel(amount, compactIfWhole: true),
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: meta.color,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
+              if (!compactHorizontal)
+                Text(
+                  AppFormatters.formatShekel(amount, compactIfWhole: true),
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: meta.color,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                )
+              else
+                const SizedBox(height: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -855,14 +922,18 @@ class _CategoryDashboardCard extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '$itemCount item${itemCount == 1 ? '' : 's'}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade700,
-                          fontWeight: FontWeight.w500,
+                      Expanded(
+                        child: Text(
+                          subtitleText,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade700,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '$sharePercentage%',
                         style: TextStyle(

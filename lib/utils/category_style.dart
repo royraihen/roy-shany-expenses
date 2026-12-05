@@ -39,7 +39,13 @@ class CategoryStyle {
       name: Expense.categoryHome,
       color: Color(0xFF0F766E),
       icon: Icons.home_rounded,
-      inputHint: 'e.g., Meat from Carrefour, Groceries, Bills...',
+      inputHint: 'e.g., Meat from Carrefour, Groceries, Cleaning...',
+    ),
+    Expense.categoryBills: CategoryMeta(
+      name: Expense.categoryBills,
+      color: Color(0xFF4F46E5),
+      icon: Icons.receipt_long_rounded,
+      inputHint: 'e.g., Electricity, Water, Arnona, Internet...',
     ),
   };
 
