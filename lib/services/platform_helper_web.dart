@@ -6,6 +6,7 @@ import 'package:web/web.dart' as web;
 
 const String _storageKey = 'roy_shany_expenses_v1';
 const String _pairingKey = 'roy_shany_pairing_password_v1';
+const String _budgetConfigKey = 'roy_shany_budget_config_v1';
 
 Future<String?> loadWebStorageExpensesJson() async {
   return web.window.localStorage.getItem(_storageKey);
@@ -21,6 +22,14 @@ Future<String?> loadWebPairingPassword() async {
 
 Future<void> saveWebPairingPassword(String password) async {
   web.window.localStorage.setItem(_pairingKey, password);
+}
+
+Future<String?> loadWebBudgetConfigJson() async {
+  return web.window.localStorage.getItem(_budgetConfigKey);
+}
+
+Future<void> saveWebBudgetConfigJson(String jsonStr) async {
+  web.window.localStorage.setItem(_budgetConfigKey, jsonStr);
 }
 
 String? consumeInitialWebSyncParam() {

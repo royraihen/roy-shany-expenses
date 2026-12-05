@@ -3,14 +3,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/billing_cycle.dart';
+import '../models/budget_config.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
 import '../services/rasb_file_service.dart';
 import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
+import '../widgets/mark_bill_paid_sheet.dart';
 import '../widgets/pairing_dialog.dart';
 import 'add_expense_screen.dart';
+import 'budget_setup_screen.dart';
 import 'card_expenses_screen.dart';
 import 'category_expenses_screen.dart';
 import 'history_screen.dart';
@@ -232,6 +235,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  void _openBudgetSetup(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const BudgetSetupScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<ExpenseProvider>(
@@ -272,7 +283,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
         final currentCycle = provider.currentCycle;
         final cycleTitle = currentCycle.shortLabel;
+        final budgetConfig = provider.budgetConfig;
+        final hasBudget = budgetConfig.hasBudget;
+        final totalBudget = provider.currentCycleBudget;
         final totalSpend = provider.currentCycleTotal;
+        final remainingBudget = provider.currentCycleRemainingBudget;
+        final upcomingBills = provider.upcomingRecurringBillsForCurrentCycle;
+        final reservedRecurring = provider.reservedRecurringBillsTotal;
+        final safeToSpend = provider.safeToSpendRemaining;
+        final dailySafe = provider.dailySafeToSpend;
+        final dayNum = currentCycle.dayNumberFor(provider.now);
+        final totalDays = currentCycle.totalDays;
+        final paceRatio = currentCycle.progressRatioFor(provider.now);
         final roySpend = provider.royCurrentCycleTotal;
         final shanySpend = provider.shanyCurrentCycleTotal;
         final royCardSpend = provider.royCardCurrentCycleTotal;
@@ -291,15 +313,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Roy & Shany Expenses'),
+            title: const Text('Roy & Shany Budget'),
             actions: [
-              TextButton.icon(
+              IconButton(
+                tooltip: 'Sync Now',
+                icon: const Icon(Icons.cloud_sync_outlined),
                 onPressed: () => _triggerOneTapSync(context),
-                icon: const Icon(Icons.cloud_sync_outlined, size: 20),
-                label: const Text(
-                  'Sync Now',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              IconButton(
+                tooltip: 'Cycle Budget Setup',
+                icon: Icon(
+                  Icons.tune_rounded,
+                  color: hasBudget ? const Color(0xFF0F766E) : null,
                 ),
+                onPressed: () => _openBudgetSetup(context),
               ),
               IconButton(
                 tooltip: 'Pairing Password (P2P Encryption)',
@@ -338,124 +365,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 96),
                     children: [
-                      // Total Current Billing Cycle (10th to 9th) Hero Card
-                      Container(
-                        margin: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        padding: const EdgeInsets.all(22),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF0F766E), Color(0xFF115E59)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF0F766E)
-                                  .withValues(alpha: 0.22),
-                              blurRadius: 14,
-                              offset: const Offset(0, 6),
+                      // Total Current Billing Cycle (10th to 9th) Budget & Pace Hero Card
+                      _BudgetHeroCard(
+                        cycleTitle: cycleTitle,
+                        fullCycleLabel: currentCycle.fullLabel,
+                        dayNumber: dayNum,
+                        totalDays: totalDays,
+                        paceRatio: paceRatio,
+                        itemCount: currentExpenses.length,
+                        hasBudget: hasBudget,
+                        totalBudget: totalBudget,
+                        totalSpend: totalSpend,
+                        remainingBudget: remainingBudget,
+                        reservedRecurring: reservedRecurring,
+                        safeToSpend: safeToSpend,
+                        dailySafe: dailySafe,
+                        monthlyIncome: budgetConfig.monthlyIncome,
+                        onSync: () => _triggerOneTapSync(context),
+                        onSetupBudget: () => _openBudgetSetup(context),
+                        onOpenHistory: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const HistoryScreen(),
                             ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Cycle $cycleTitle Total',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    '${currentExpenses.length} items',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              AppFormatters.formatShekel(totalSpend),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 36,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Billing period: ${currentCycle.fullLabel}',
-                              style: const TextStyle(
-                                color: Colors.white60,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: FilledButton.tonalIcon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor:
-                                          Colors.white.withValues(alpha: 0.18),
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () => _triggerOneTapSync(context),
-                                    icon: const Icon(
-                                      Icons.sync,
-                                      size: 18,
-                                    ),
-                                    label: const Text('Sync Now'),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: FilledButton.tonalIcon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor:
-                                          Colors.white.withValues(alpha: 0.18),
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => const HistoryScreen(),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.calendar_month_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('History'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
 
                       // Interactive 5 Main Categories Grid (Shany, Roy, Adam, Home + full-width Bills)
@@ -476,30 +410,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'Categories',
-                                  style: TextStyle(
+                                Text(
+                                  hasBudget ? 'Category Budgets' : 'Categories',
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                Text(
-                                  'Tap a category for expenses',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade600,
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  onPressed: () => _openBudgetSetup(context),
+                                  icon: const Icon(Icons.tune_rounded, size: 16),
+                                  label: Text(
+                                    hasBudget ? 'Edit Limits' : 'Set Budgets',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                             GridView.count(
                               crossAxisCount: 2,
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               mainAxisSpacing: 10,
                               crossAxisSpacing: 10,
-                              childAspectRatio: 1.42,
+                              childAspectRatio: 1.38,
                               children: Expense.categories
                                   .where((cat) => cat != Expense.categoryBills)
                                   .map((cat) {
@@ -508,19 +452,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     provider.categoryTotalForCurrentCycle(cat);
                                 final catCount =
                                     provider.categoryCountForCurrentCycle(cat);
-                                final shareRatio = totalSpend > 0
-                                    ? (catTotal / totalSpend).clamp(0.0, 1.0)
-                                    : 0.0;
-                                final sharePct = totalSpend > 0
-                                    ? ((catTotal / totalSpend) * 100).round()
-                                    : 0;
+                                final catBudget =
+                                    budgetConfig.budgetForCategory(cat);
+                                final hasCatBudget = catBudget > 0;
+                                final progressRatio = hasCatBudget
+                                    ? (catTotal / catBudget).clamp(0.0, 1.0)
+                                    : (totalSpend > 0
+                                        ? (catTotal / totalSpend)
+                                            .clamp(0.0, 1.0)
+                                        : 0.0);
+                                final displayPct = hasCatBudget
+                                    ? ((catTotal / catBudget) * 100).round()
+                                    : (totalSpend > 0
+                                        ? ((catTotal / totalSpend) * 100)
+                                            .round()
+                                        : 0);
 
                                 return _CategoryDashboardCard(
                                   meta: meta,
                                   amount: catTotal,
+                                  budgetLimit: hasCatBudget ? catBudget : null,
                                   itemCount: catCount,
-                                  shareRatio: shareRatio,
-                                  sharePercentage: sharePct,
+                                  shareRatio: progressRatio,
+                                  sharePercentage: displayPct,
                                   onTap: () => _openCategoryDetails(
                                     context,
                                     cat,
@@ -542,26 +496,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     provider.categoryTotalForCurrentCycle(
                                   Expense.categoryBills,
                                 );
+                                final billsBudget = budgetConfig
+                                    .budgetForCategory(Expense.categoryBills);
+                                final hasBillsBudget = billsBudget > 0;
                                 final recurringCount = billsList
                                     .where((e) => e.isRecurringBill)
                                     .length;
                                 final oneTimeCount =
                                     billsList.length - recurringCount;
-                                final billsRatio = totalSpend > 0
-                                    ? (billsTotal / totalSpend).clamp(0.0, 1.0)
-                                    : 0.0;
-                                final billsPct = totalSpend > 0
-                                    ? ((billsTotal / totalSpend) * 100).round()
-                                    : 0;
+                                final billsRatio = hasBillsBudget
+                                    ? (billsTotal / billsBudget).clamp(0.0, 1.0)
+                                    : (totalSpend > 0
+                                        ? (billsTotal / totalSpend)
+                                            .clamp(0.0, 1.0)
+                                        : 0.0);
+                                final billsPct = hasBillsBudget
+                                    ? ((billsTotal / billsBudget) * 100).round()
+                                    : (totalSpend > 0
+                                        ? ((billsTotal / totalSpend) * 100)
+                                            .round()
+                                        : 0);
                                 final billsDetail = billsList.isEmpty
-                                    ? '0 items'
-                                    : '${billsList.length} item${billsList.length == 1 ? '' : 's'} ($recurringCount recurring • $oneTimeCount one time)';
+                                    ? '0 paid this cycle'
+                                    : '${billsList.length} paid ($recurringCount recurring • $oneTimeCount one time)';
 
                                 return _CategoryDashboardCard(
                                   meta: billsMeta,
                                   amount: billsTotal,
+                                  budgetLimit:
+                                      hasBillsBudget ? billsBudget : null,
                                   itemCount: billsList.length,
                                   subtitleOverride: billsDetail,
+                                  upcomingCount: upcomingBills.length,
+                                  upcomingAmount: reservedRecurring,
                                   shareRatio: billsRatio,
                                   sharePercentage: billsPct,
                                   compactHorizontal: true,
@@ -576,6 +543,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                       ),
+
+                      // Upcoming Recurring Bills Autopilot Strip
+                      if (upcomingBills.isNotEmpty)
+                        _UpcomingRecurringBillsCard(
+                          bills: upcomingBills,
+                          cycle: currentCycle,
+                          onMarkPaid: (bill) =>
+                              MarkBillPaidSheet.show(context, bill),
+                          onDismiss: (bill) => provider
+                              .dismissUpcomingRecurringBill(
+                                currentCycle,
+                                bill.reason,
+                              ),
+                        ),
 
                       // Interactive Visual Bars Section (Paid By: Roy vs Shany)
                       Container(
@@ -808,11 +789,522 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
+class _BudgetHeroCard extends StatelessWidget {
+  final String cycleTitle;
+  final String fullCycleLabel;
+  final int dayNumber;
+  final int totalDays;
+  final double paceRatio;
+  final int itemCount;
+  final bool hasBudget;
+  final double totalBudget;
+  final double totalSpend;
+  final double remainingBudget;
+  final double reservedRecurring;
+  final double safeToSpend;
+  final double dailySafe;
+  final double monthlyIncome;
+  final VoidCallback onSync;
+  final VoidCallback onSetupBudget;
+  final VoidCallback onOpenHistory;
+
+  const _BudgetHeroCard({
+    required this.cycleTitle,
+    required this.fullCycleLabel,
+    required this.dayNumber,
+    required this.totalDays,
+    required this.paceRatio,
+    required this.itemCount,
+    required this.hasBudget,
+    required this.totalBudget,
+    required this.totalSpend,
+    required this.remainingBudget,
+    required this.reservedRecurring,
+    required this.safeToSpend,
+    required this.dailySafe,
+    required this.monthlyIncome,
+    required this.onSync,
+    required this.onSetupBudget,
+    required this.onOpenHistory,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isOverBudget = hasBudget && remainingBudget < 0;
+    final spendRatio =
+        hasBudget && totalBudget > 0 ? (totalSpend / totalBudget) : 0.0;
+    final reservedRatio = hasBudget && totalBudget > 0
+        ? ((totalSpend + reservedRecurring) / totalBudget)
+        : 0.0;
+    final isPacingFast = hasBudget &&
+        !isOverBudget &&
+        (safeToSpend < 0 || spendRatio > paceRatio + 0.08 || spendRatio >= 0.85);
+
+    final Color pillBg;
+    final Color pillFg;
+    final String pillText;
+
+    if (isOverBudget) {
+      pillBg = const Color(0xFFFEE2E2);
+      pillFg = const Color(0xFF991B1B);
+      pillText =
+          'Over Budget by ${AppFormatters.formatShekel(remainingBudget.abs(), compactIfWhole: true)}';
+    } else if (safeToSpend < 0) {
+      pillBg = const Color(0xFFFEF3C7);
+      pillFg = const Color(0xFF92400E);
+      pillText =
+          'Upcoming bills exceed left by ${AppFormatters.formatShekel(safeToSpend.abs(), compactIfWhole: true)}';
+    } else if (isPacingFast) {
+      pillBg = const Color(0xFFFEF3C7);
+      pillFg = const Color(0xFF92400E);
+      pillText =
+          'Spending Fast • ${AppFormatters.formatShekel(dailySafe, compactIfWhole: true)}/day safe';
+    } else {
+      pillBg = const Color(0xFFCCFBF1);
+      pillFg = const Color(0xFF065F46);
+      pillText =
+          'On Track • ${AppFormatters.formatShekel(dailySafe, compactIfWhole: true)}/day safe to spend';
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isOverBudget
+              ? const [Color(0xFF991B1B), Color(0xFF7F1D1D)]
+              : const [Color(0xFF0F766E), Color(0xFF115E59)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: (isOverBudget
+                    ? const Color(0xFF991B1B)
+                    : const Color(0xFF0F766E))
+                .withValues(alpha: 0.24),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Cycle $cycleTitle • Day $dayNumber of $totalDays',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$itemCount items',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (hasBudget) ...[
+            Text(
+              isOverBudget
+                  ? '${AppFormatters.formatShekel(remainingBudget.abs(), compactIfWhole: true)} over'
+                  : '${AppFormatters.formatShekel(remainingBudget, compactIfWhole: true)} left',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 34,
+                fontWeight: FontWeight.bold,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              reservedRecurring > 0
+                  ? 'Spent ${AppFormatters.formatShekel(totalSpend, compactIfWhole: true)} of ${AppFormatters.formatShekel(totalBudget, compactIfWhole: true)} • Reserved ${AppFormatters.formatShekel(reservedRecurring, compactIfWhole: true)} recurring'
+                  : 'Spent ${AppFormatters.formatShekel(totalSpend, compactIfWhole: true)} of ${AppFormatters.formatShekel(totalBudget, compactIfWhole: true)} budget',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 14),
+            _BudgetPaceProgressBar(
+              spendRatio: spendRatio.clamp(0.0, 1.0),
+              reservedRatio: reservedRatio.clamp(0.0, 1.0),
+              paceRatio: paceRatio,
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  pillText,
+                  style: TextStyle(
+                    color: pillFg,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+            if (monthlyIncome > 0) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: Text(
+                  'Projected Savings: ${AppFormatters.formatShekel(monthlyIncome - totalSpend - reservedRecurring, compactIfWhole: true)} (Income ${AppFormatters.formatShekel(monthlyIncome, compactIfWhole: true)})',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+            ],
+          ] else ...[
+            Text(
+              AppFormatters.formatShekel(totalSpend),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 36,
+                fontWeight: FontWeight.bold,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Billing period: $fullCycleLabel',
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: onSetupBudget,
+                  icon: const Icon(Icons.tune_rounded, size: 17),
+                  label: Text(
+                    hasBudget ? 'Budget' : 'Set Budget',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: onSync,
+                  icon: const Icon(Icons.sync, size: 17),
+                  label: const Text('Sync', overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: onOpenHistory,
+                  icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                  label: const Text('History', overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BudgetPaceProgressBar extends StatelessWidget {
+  final double spendRatio;
+  final double reservedRatio;
+  final double paceRatio;
+
+  const _BudgetPaceProgressBar({
+    required this.spendRatio,
+    required this.reservedRatio,
+    required this.paceRatio,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final clampedPace = paceRatio.clamp(0.02, 0.98);
+        final tickLeft = (width * clampedPace) - 1.5;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 18,
+              child: Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  Container(
+                    height: 8,
+                    width: width,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  if (reservedRatio > spendRatio)
+                    Container(
+                      height: 8,
+                      width: width * reservedRatio,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.48),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  Container(
+                    height: 8,
+                    width: width * spendRatio,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  Positioned(
+                    left: tickLeft.clamp(0.0, width - 3),
+                    child: Container(
+                      width: 3,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF08A),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 2),
+            SizedBox(
+              height: 14,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: (width * clampedPace - 18)
+                        .clamp(0.0, math.max(0.0, width - 42)),
+                    child: const Text(
+                      'Today',
+                      style: TextStyle(
+                        color: Color(0xFFFEF08A),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _UpcomingRecurringBillsCard extends StatelessWidget {
+  final List<UpcomingRecurringBill> bills;
+  final BillingCycle cycle;
+  final Future<bool?> Function(UpcomingRecurringBill bill) onMarkPaid;
+  final void Function(UpcomingRecurringBill bill) onDismiss;
+
+  const _UpcomingRecurringBillsCard({
+    required this.bills,
+    required this.cycle,
+    required this.onMarkPaid,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final totalExpected =
+        bills.fold(0.0, (sum, b) => sum + b.estimatedAmount);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFF4F46E5).withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Row(
+                children: [
+                  Icon(
+                    Icons.repeat_rounded,
+                    size: 18,
+                    color: Color(0xFF4F46E5),
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Upcoming Recurring Bills',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '~${AppFormatters.formatShekel(totalExpected, compactIfWhole: true)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4F46E5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...bills.map((bill) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF4F46E5).withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.16),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          bill.reason,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '~${AppFormatters.formatShekel(bill.estimatedAmount, compactIfWhole: true)} • ${bill.defaultCreditCard}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor:
+                          const Color(0xFF4F46E5).withValues(alpha: 0.14),
+                      foregroundColor: const Color(0xFF4F46E5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => onMarkPaid(bill),
+                    child: const Text(
+                      'Mark Paid',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Skip for ${cycle.shortLabel}',
+                    icon: Icon(
+                      Icons.close,
+                      size: 18,
+                      color: Colors.grey.shade500,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onDismiss(bill),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
 class _CategoryDashboardCard extends StatelessWidget {
   final CategoryMeta meta;
   final double amount;
+  final double? budgetLimit;
   final int itemCount;
   final String? subtitleOverride;
+  final int upcomingCount;
+  final double upcomingAmount;
   final double shareRatio;
   final int sharePercentage;
   final bool compactHorizontal;
@@ -821,8 +1313,11 @@ class _CategoryDashboardCard extends StatelessWidget {
   const _CategoryDashboardCard({
     required this.meta,
     required this.amount,
+    this.budgetLimit,
     required this.itemCount,
     this.subtitleOverride,
+    this.upcomingCount = 0,
+    this.upcomingAmount = 0,
     required this.shareRatio,
     required this.sharePercentage,
     this.compactHorizontal = false,
@@ -831,11 +1326,24 @@ class _CategoryDashboardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasBudget = budgetLimit != null && budgetLimit! > 0;
+    final isOver = hasBudget && amount > budgetLimit!;
+    final isWarning = hasBudget && !isOver && sharePercentage >= 80;
+    final barColor = isOver
+        ? const Color(0xFFDC2626)
+        : (isWarning ? const Color(0xFFD97706) : meta.color);
+
     final subtitleText =
         subtitleOverride ?? '$itemCount item${itemCount == 1 ? '' : 's'}';
 
+    final amountText = hasBudget
+        ? '${AppFormatters.formatShekel(amount, compactIfWhole: true)} / ${AppFormatters.formatShekel(budgetLimit!, compactIfWhole: true)}'
+        : AppFormatters.formatShekel(amount, compactIfWhole: true);
+
     return Material(
-      color: meta.color.withValues(alpha: 0.06),
+      color: isOver
+          ? const Color(0xFFFEF2F2)
+          : meta.color.withValues(alpha: 0.06),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
@@ -844,7 +1352,13 @@ class _CategoryDashboardCard extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: meta.color.withValues(alpha: 0.24)),
+            border: Border.all(
+              color: isOver
+                  ? const Color(0xFFDC2626).withValues(alpha: 0.45)
+                  : (isWarning
+                      ? const Color(0xFFD97706).withValues(alpha: 0.4)
+                      : meta.color.withValues(alpha: 0.24)),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -878,14 +1392,33 @@ class _CategoryDashboardCard extends StatelessWidget {
                   ),
                   if (compactHorizontal) ...[
                     Text(
-                      AppFormatters.formatShekel(amount, compactIfWhole: true),
+                      amountText,
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: hasBudget ? 15 : 18,
                         fontWeight: FontWeight.bold,
-                        color: meta.color,
+                        color: barColor,
                       ),
                     ),
                     const SizedBox(width: 4),
+                  ] else if (hasBudget && (isOver || isWarning)) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: barColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$sharePercentage%',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: barColor,
+                        ),
+                      ),
+                    ),
                   ],
                   Icon(
                     Icons.chevron_right,
@@ -896,11 +1429,11 @@ class _CategoryDashboardCard extends StatelessWidget {
               ),
               if (!compactHorizontal)
                 Text(
-                  AppFormatters.formatShekel(amount, compactIfWhole: true),
+                  amountText,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: hasBudget ? 14.5 : 18,
                     fontWeight: FontWeight.bold,
-                    color: meta.color,
+                    color: barColor,
                   ),
                   overflow: TextOverflow.ellipsis,
                 )
@@ -914,36 +1447,83 @@ class _CategoryDashboardCard extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: shareRatio == 0 ? 0.0 : shareRatio,
                       minHeight: 5,
-                      backgroundColor: meta.color.withValues(alpha: 0.14),
-                      valueColor: AlwaysStoppedAnimation<Color>(meta.color),
+                      backgroundColor: barColor.withValues(alpha: 0.16),
+                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          subtitleText,
+                  const SizedBox(height: 5),
+                  if (compactHorizontal && upcomingCount > 0)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '$itemCount Paid',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.teal.shade800,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: meta.color.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '$upcomingCount Upcoming (~${AppFormatters.formatShekel(upcomingAmount, compactIfWhole: true)} recurring)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: meta.color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isOver
+                                ? '+${AppFormatters.formatShekel(amount - budgetLimit!, compactIfWhole: true)} over'
+                                : subtitleText,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isOver ? barColor : Colors.grey.shade700,
+                              fontWeight:
+                                  isOver ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '$sharePercentage%',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey.shade700,
-                            fontWeight: FontWeight.w500,
+                            color: barColor,
+                            fontWeight: FontWeight.w700,
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '$sharePercentage%',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: meta.color,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                 ],
               ),
             ],

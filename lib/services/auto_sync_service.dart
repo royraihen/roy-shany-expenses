@@ -3,17 +3,20 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import '../models/budget_config.dart';
 import '../models/expense.dart';
 
 class CloudSyncPayload {
   final List<Expense> expenses;
   final Set<String> deletedIds;
   final int? lastClearAllEpochMs;
+  final BudgetConfig? budgetConfig;
 
   const CloudSyncPayload({
     required this.expenses,
     required this.deletedIds,
     this.lastClearAllEpochMs,
+    this.budgetConfig,
   });
 }
 
@@ -194,6 +197,32 @@ class AutoSyncService {
     return nowEpochMs;
   }
 
+  /// Pushes the encrypted [BudgetConfig] to the paired device channel.
+  static Future<void> pushBudgetConfig({
+    required String? pairingPassword,
+    required BudgetConfig config,
+  }) async {
+    if (pairingPassword == null || pairingPassword.trim().isEmpty) return;
+
+    try {
+      final plainBody = json.encode({
+        'format': 'rasb_budget',
+        'budget': config.toMap(),
+      });
+      final encryptedBody = encryptPayload(plainBody, pairingPassword);
+
+      await http
+          .post(
+            Uri.parse(_ntfyUrlForPassword(pairingPassword)),
+            headers: {'Content-Type': 'application/json'},
+            body: encryptedBody,
+          )
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Offline or network timeout; local DB still holds budget config.
+    }
+  }
+
   /// Pushes encrypted expenses and/or deleted IDs in compact chunks (<= 6 expenses per message)
   /// so encrypted messages always stay well under ntfy.sh's 4KB inline JSON limit.
   static Future<void> pushExpenses({
@@ -271,6 +300,7 @@ class AutoSyncService {
       final Map<String, Expense> mergedExpenses = {};
       final Set<String> deletedIds = {};
       int? lastClearAllEpochMs;
+      BudgetConfig? latestBudgetConfig;
 
       final lines = const LineSplitter().convert(rawText);
       for (final line in lines) {
@@ -286,6 +316,19 @@ class AutoSyncService {
 
           final decodedMsg = json.decode(decryptedStr);
           if (decodedMsg is Map<String, dynamic>) {
+            if (decodedMsg['format'] == 'rasb_budget' &&
+                decodedMsg['budget'] is Map<String, dynamic>) {
+              final candidate = BudgetConfig.fromMap(
+                decodedMsg['budget'] as Map<String, dynamic>,
+              );
+              if (latestBudgetConfig == null ||
+                  candidate.updatedAtEpochMs >=
+                      latestBudgetConfig.updatedAtEpochMs) {
+                latestBudgetConfig = candidate;
+              }
+              continue;
+            }
+
             if (decodedMsg['format'] == 'rasb_clear_all') {
               deletedIds.addAll(mergedExpenses.keys);
               if (decodedMsg['deletedIds'] is List) {
@@ -334,6 +377,7 @@ class AutoSyncService {
         expenses: mergedExpenses.values.toList(),
         deletedIds: deletedIds,
         lastClearAllEpochMs: lastClearAllEpochMs,
+        budgetConfig: latestBudgetConfig,
       );
     } catch (_) {
       return null;

@@ -19,6 +19,8 @@ class HistoryScreen extends StatelessWidget {
         builder: (context, provider, _) {
           final summaries = provider.allCycleSummaries;
           final currentCycle = provider.currentCycle;
+          final cycleBudget = provider.budgetConfig.totalBudget;
+          final hasBudget = provider.budgetConfig.hasBudget;
 
           if (summaries.isEmpty) {
             return const Center(
@@ -111,12 +113,46 @@ class HistoryScreen extends StatelessWidget {
                                     ],
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
-                                    '${item.transactionCount} expense${item.transactionCount == 1 ? '' : 's'}',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey.shade600,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        '${item.transactionCount} expense${item.transactionCount == 1 ? '' : 's'}',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                      if (hasBudget) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: item.totalAmount <=
+                                                    cycleBudget
+                                                ? Colors.green.shade50
+                                                : Colors.red.shade50,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            item.totalAmount <= cycleBudget
+                                                ? 'Under ${AppFormatters.formatShekel(cycleBudget - item.totalAmount, compactIfWhole: true)}'
+                                                : 'Over ${AppFormatters.formatShekel(item.totalAmount - cycleBudget, compactIfWhole: true)}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: item.totalAmount <=
+                                                      cycleBudget
+                                                  ? Colors.green.shade800
+                                                  : Colors.red.shade700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ],
                               ),

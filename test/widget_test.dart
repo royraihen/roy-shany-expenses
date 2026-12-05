@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:expense_tracker/models/billing_cycle.dart';
+import 'package:expense_tracker/models/budget_config.dart';
 import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/providers/expense_provider.dart';
 import 'package:expense_tracker/screens/add_expense_screen.dart';
+import 'package:expense_tracker/screens/budget_setup_screen.dart';
 import 'package:expense_tracker/screens/card_expenses_screen.dart';
 import 'package:expense_tracker/services/auto_sync_service.dart';
 import 'package:expense_tracker/utils/formatters.dart';
@@ -223,5 +225,63 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text("Roy's Card • All Time"), findsOneWidget);
+  });
+
+  test('BudgetConfig serialization, savings math, and BillingCycle pace work',
+      () {
+    const cycle = BillingCycle(startYear: 2026, startMonth: 11);
+    expect(cycle.totalDays, equals(30));
+    expect(cycle.dayNumberFor(DateTime(2026, 11, 10)), equals(1));
+    expect(cycle.dayNumberFor(DateTime(2026, 12, 4)), equals(25));
+    expect(cycle.daysRemainingFrom(DateTime(2026, 12, 4)), equals(6));
+    expect(cycle.progressRatioFor(DateTime(2026, 12, 4)), closeTo(25 / 30, 0.001));
+
+    final config = BudgetConfig.suggestedStarter().copyWith(
+      monthlyIncome: 20000,
+      updatedAtEpochMs: 1700000000000,
+    );
+    expect(config.totalBudget, equals(12000));
+    expect(config.projectedSavings, equals(8000));
+    expect(config.savingsRatePct, equals(40));
+
+    final parsed = BudgetConfig.fromJson(config.toJson());
+    expect(parsed.totalBudget, equals(12000));
+    expect(parsed.budgetForCategory(Expense.categoryHome), equals(4000));
+    expect(parsed.budgetForCategory(Expense.categoryBills), equals(3500));
+    expect(parsed.monthlyIncome, equals(20000));
+    expect(parsed.alertAt80Percent, isTrue);
+    expect(parsed.autoCarryRecurringBills, isTrue);
+    expect(parsed.syncBudgetsToBothPhones, isTrue);
+    expect(parsed.updatedAtEpochMs, equals(1700000000000));
+  });
+
+  testWidgets('BudgetSetupScreen displays starter plan and toggles',
+      (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ExpenseProvider(),
+        child: const MaterialApp(
+          home: BudgetSetupScreen(),
+        ),
+      ),
+    );
+
+    expect(find.text('Total Monthly Budget'), findsOneWidget);
+    expect(find.text('₪12,000'), findsOneWidget);
+    expect(find.text('Shany'), findsOneWidget);
+    expect(find.text('Roy'), findsOneWidget);
+    expect(find.text('Adam'), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Bills'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Save Budget Plan'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Alert at 80% of category budget'), findsOneWidget);
+    expect(find.text('Auto-carry recurring bills each cycle'), findsOneWidget);
+    expect(find.text('Sync budgets to both phones'), findsOneWidget);
+    expect(find.text('Save Budget Plan'), findsOneWidget);
   });
 }

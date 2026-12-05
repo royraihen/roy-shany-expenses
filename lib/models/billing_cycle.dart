@@ -44,6 +44,28 @@ class BillingCycle implements Comparable<BillingCycle> {
     return !date.isBefore(startDate) && date.isBefore(exclusiveEndDate);
   }
 
+  /// Total calendar days in this 10th-to-9th billing cycle (28-31 days).
+  int get totalDays => exclusiveEndDate.difference(startDate).inDays;
+
+  /// 1-based day index within this cycle (clamped to `1..totalDays`).
+  int dayNumberFor(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    final diff = normalized.difference(startDate).inDays + 1;
+    return diff.clamp(1, totalDays);
+  }
+
+  /// Inclusive days remaining in this cycle starting from [date] (at least 1).
+  int daysRemainingFrom(DateTime date) {
+    final remaining = totalDays - dayNumberFor(date) + 1;
+    return remaining.clamp(1, totalDays);
+  }
+
+  /// Expected pace ratio (`0.0..1.0`) for [date] within this cycle.
+  double progressRatioFor(DateTime date) {
+    if (totalDays <= 0) return 1.0;
+    return (dayNumberFor(date) / totalDays).clamp(0.0, 1.0);
+  }
+
   String get key => '$startYear-${startMonth.toString().padLeft(2, '0')}';
 
   /// Concise range label matching "10.11 - 9.12".

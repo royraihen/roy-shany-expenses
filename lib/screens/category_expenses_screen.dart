@@ -7,6 +7,7 @@ import '../services/rasb_file_service.dart';
 import '../utils/category_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/expense_tile.dart';
+import '../widgets/mark_bill_paid_sheet.dart';
 import 'add_expense_screen.dart';
 
 class CategoryExpensesScreen extends StatefulWidget {
@@ -52,6 +53,14 @@ class _CategoryExpensesScreenState extends State<CategoryExpensesScreen> {
                 .toList()
             : allCategoryExpenses;
         final total = expenses.fold(0.0, (sum, e) => sum + e.amount);
+        final allCategoryTotal =
+            allCategoryExpenses.fold(0.0, (sum, e) => sum + e.amount);
+        final catBudget =
+            provider.budgetConfig.budgetForCategory(catMeta.name);
+        final showCategoryBudget = !_showAllTime && catBudget > 0;
+        final upcomingBills = isBillsCategory && !_showAllTime
+            ? provider.upcomingRecurringBillsForCycle(widget.cycle)
+            : const [];
         final royCardTotal = expenses
             .where(
               (e) =>
@@ -194,6 +203,48 @@ class _CategoryExpensesScreenState extends State<CategoryExpensesScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                    if (showCategoryBudget) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Budget: ${AppFormatters.formatShekel(catBudget, compactIfWhole: true)}',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Text(
+                            allCategoryTotal <= catBudget
+                                ? '${AppFormatters.formatShekel(catBudget - allCategoryTotal, compactIfWhole: true)} left'
+                                : '+${AppFormatters.formatShekel(allCategoryTotal - catBudget, compactIfWhole: true)} over',
+                            style: TextStyle(
+                              color: allCategoryTotal <= catBudget
+                                  ? Colors.white
+                                  : const Color(0xFFFEE2E2),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: LinearProgressIndicator(
+                          value: (allCategoryTotal / catBudget).clamp(0.0, 1.0),
+                          minHeight: 7,
+                          backgroundColor: Colors.white.withValues(alpha: 0.24),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            allCategoryTotal > catBudget
+                                ? const Color(0xFFFCA5A5)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     Row(
                       children: [
@@ -261,6 +312,65 @@ class _CategoryExpensesScreenState extends State<CategoryExpensesScreen> {
                         selected: _billTypeFilter == Expense.billTypeRecurring,
                         onSelected: (_) => setState(
                           () => _billTypeFilter = Expense.billTypeRecurring,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              if (upcomingBills.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF4F46E5).withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFF4F46E5).withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Upcoming Recurring (${upcomingBills.length})',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF4F46E5),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ...upcomingBills.map(
+                        (bill) => Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${bill.reason} • ~${AppFormatters.formatShekel(bill.estimatedAmount, compactIfWhole: true)}',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              FilledButton.tonal(
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    MarkBillPaidSheet.show(context, bill),
+                                child: const Text(
+                                  'Mark Paid',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],

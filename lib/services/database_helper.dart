@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/billing_cycle.dart';
+import '../models/budget_config.dart';
 import '../models/expense.dart';
 import 'platform_helper.dart';
 
@@ -285,6 +286,49 @@ class DatabaseHelper {
     await db.insert(
       'app_settings',
       {'key': 'pairing_password', 'value': trimmed},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Loads the persisted budget configuration (if any).
+  Future<BudgetConfig> getBudgetConfig() async {
+    try {
+      String? raw;
+      if (kIsWeb) {
+        raw = await loadWebBudgetConfigJson();
+      } else {
+        final db = await database;
+        final rows = await db.query(
+          'app_settings',
+          columns: ['value'],
+          where: 'key = ?',
+          whereArgs: ['budget_config'],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          raw = rows.first['value']?.toString();
+        }
+      }
+      if (raw == null || raw.trim().isEmpty) {
+        return BudgetConfig.empty();
+      }
+      return BudgetConfig.fromJson(raw);
+    } catch (_) {
+      return BudgetConfig.empty();
+    }
+  }
+
+  /// Persists the budget configuration locally.
+  Future<void> saveBudgetConfig(BudgetConfig config) async {
+    final encoded = config.toJson();
+    if (kIsWeb) {
+      await saveWebBudgetConfigJson(encoded);
+      return;
+    }
+    final db = await database;
+    await db.insert(
+      'app_settings',
+      {'key': 'budget_config', 'value': encoded},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/billing_cycle.dart';
+import '../models/budget_config.dart';
 import '../models/expense.dart';
 import '../services/auto_sync_service.dart';
 import '../services/database_helper.dart';
@@ -42,7 +43,10 @@ class ExpenseProvider extends ChangeNotifier {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
 
   List<Expense> _allExpenses = [];
+  BudgetConfig _budgetConfig = BudgetConfig.empty();
   final Set<String> _deletedIds = {};
+  final Set<String> _dismissedUpcomingBillKeys = {};
+  final Set<String> _notifiedBudgetAlertKeys = {};
   int _lastAppliedClearAllEpochMs = 0;
   String? _pairingPassword;
   String? _pendingNotificationBanner;
@@ -64,6 +68,7 @@ class ExpenseProvider extends ChangeNotifier {
   }
 
   List<Expense> get allExpenses => List.unmodifiable(_allExpenses);
+  BudgetConfig get budgetConfig => _budgetConfig;
   bool get isLoading => _isLoading;
   bool get isSyncingCloud => _isSyncingCloud;
   String? get pairingPassword => _pairingPassword;
@@ -83,6 +88,7 @@ class ExpenseProvider extends ChangeNotifier {
   Future<void> loadExpenses({bool syncCloud = true}) async {
     try {
       _pairingPassword = await _dbHelper.getPairingPassword();
+      _budgetConfig = await _dbHelper.getBudgetConfig();
       _allExpenses = await _dbHelper.getAllExpenses();
     } finally {
       _isLoading = false;
@@ -91,6 +97,25 @@ class ExpenseProvider extends ChangeNotifier {
 
     if (syncCloud && isPaired) {
       unawaited(syncWithCloudSilently());
+    }
+  }
+
+  /// Saves and optionally syncs the updated [BudgetConfig] to both paired phones.
+  Future<void> saveBudgetConfig(BudgetConfig config) async {
+    final stamped = config.copyWith(
+      updatedAtEpochMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _dbHelper.saveBudgetConfig(stamped);
+    _budgetConfig = stamped;
+    notifyListeners();
+
+    if (stamped.syncBudgetsToBothPhones && isPaired) {
+      unawaited(
+        AutoSyncService.pushBudgetConfig(
+          pairingPassword: _pairingPassword,
+          config: stamped,
+        ),
+      );
     }
   }
 
@@ -177,9 +202,40 @@ class ExpenseProvider extends ChangeNotifier {
         );
       }
 
+      if (cloudState.budgetConfig != null &&
+          _budgetConfig.syncBudgetsToBothPhones &&
+          cloudState.budgetConfig!.updatedAtEpochMs >
+              _budgetConfig.updatedAtEpochMs) {
+        await _dbHelper.saveBudgetConfig(cloudState.budgetConfig!);
+        _budgetConfig = cloudState.budgetConfig!;
+        localChanged = true;
+      }
+
       if (localChanged) {
         _allExpenses = await _dbHelper.getAllExpenses();
         notifyListeners();
+      }
+
+      if (newlyImportedExpenses.isNotEmpty) {
+        final affectedCategories = newlyImportedExpenses
+            .where((e) => currentCycle.contains(e.timestamp))
+            .map((e) => e.category)
+            .toSet();
+        if (affectedCategories.isNotEmpty) {
+          _checkBudgetThresholdAlerts(affectedCategories);
+        }
+      }
+
+      // Check if we have a newer local budget config to push to the paired phone
+      if (_budgetConfig.syncBudgetsToBothPhones &&
+          _budgetConfig.updatedAtEpochMs > 0 &&
+          (cloudState.budgetConfig == null ||
+              _budgetConfig.updatedAtEpochMs >
+                  cloudState.budgetConfig!.updatedAtEpochMs)) {
+        await AutoSyncService.pushBudgetConfig(
+          pairingPassword: _pairingPassword,
+          config: _budgetConfig,
+        );
       }
 
       // Check if we have local expenses that aren't in the cloud yet; if so, push only the missing ones
@@ -208,6 +264,9 @@ class ExpenseProvider extends ChangeNotifier {
     final inserted = await _dbHelper.insertExpense(expense);
     if (inserted) {
       _allExpenses = await _dbHelper.getAllExpenses();
+      if (currentCycle.contains(expense.timestamp)) {
+        _checkBudgetThresholdAlerts({expense.category});
+      }
       notifyListeners();
       unawaited(
         AutoSyncService.pushExpenses(
@@ -218,6 +277,46 @@ class ExpenseProvider extends ChangeNotifier {
       );
     }
     return inserted;
+  }
+
+  void _checkBudgetThresholdAlerts(Set<String> categories) {
+    if (!_budgetConfig.alertAt80Percent || !_budgetConfig.hasBudget) return;
+    final cycle = currentCycle;
+
+    for (final cat in categories) {
+      final limit = _budgetConfig.budgetForCategory(cat);
+      if (limit <= 0) continue;
+
+      final spent = categoryTotal(cat, cycle: cycle);
+      final ratio = spent / limit;
+
+      if (ratio >= 1.0) {
+        final key100 = '${cycle.key}::$cat::100';
+        if (_notifiedBudgetAlertKeys.add(key100)) {
+          final overBy = spent - limit;
+          final title = '⚠️ $cat over budget!';
+          final body = overBy > 0
+              ? 'Spent ${AppFormatters.formatShekel(spent, compactIfWhole: true)} of ${AppFormatters.formatShekel(limit, compactIfWhole: true)} (+${AppFormatters.formatShekel(overBy, compactIfWhole: true)} over)'
+              : 'Reached 100% of ${AppFormatters.formatShekel(limit, compactIfWhole: true)} budget';
+          _pendingNotificationBanner = '$title — $body';
+          unawaited(
+            RasbFileService.showExpenseNotification(title: title, body: body),
+          );
+        }
+      } else if (ratio >= 0.8) {
+        final key80 = '${cycle.key}::$cat::80';
+        if (_notifiedBudgetAlertKeys.add(key80)) {
+          final pct = (ratio * 100).round();
+          final title = '🔔 $cat at $pct% of budget';
+          final body =
+              'Spent ${AppFormatters.formatShekel(spent, compactIfWhole: true)} of ${AppFormatters.formatShekel(limit, compactIfWhole: true)} in ${cycle.shortLabel}';
+          _pendingNotificationBanner = '$title — $body';
+          unawaited(
+            RasbFileService.showExpenseNotification(title: title, body: body),
+          );
+        }
+      }
+    }
   }
 
   /// Deletes an expense by ID locally and broadcasts the deletion to the encrypted cloud sync channel.
@@ -377,6 +476,84 @@ class ExpenseProvider extends ChangeNotifier {
   }
 
   double get currentCycleTotal => totalForCycle(currentCycle);
+
+  double get currentCycleBudget => _budgetConfig.totalBudget;
+
+  double get currentCycleRemainingBudget =>
+      currentCycleBudget - currentCycleTotal;
+
+  /// Recurring bills from earlier cycles that haven't been logged yet in [cycle].
+  List<UpcomingRecurringBill> upcomingRecurringBillsForCycle(
+    BillingCycle cycle,
+  ) {
+    if (!_budgetConfig.autoCarryRecurringBills) return const [];
+
+    // Find recurring bills recorded in cycles strictly before [cycle].
+    final Map<String, Expense> latestTemplateByReason = {};
+    for (final expense in _allExpenses) {
+      if (!expense.isRecurringBill) continue;
+      final expenseCycle = BillingCycle.fromDate(expense.timestamp);
+      if (expenseCycle.compareTo(cycle) >= 0) continue;
+
+      final key = expense.reason.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      final existing = latestTemplateByReason[key];
+      if (existing == null || expense.timestamp.isAfter(existing.timestamp)) {
+        latestTemplateByReason[key] = expense;
+      }
+    }
+
+    if (latestTemplateByReason.isEmpty) return const [];
+
+    // Exclude any bill already paid in [cycle] (matching category=Bills and reason).
+    final paidKeysInCycle = expensesForCategory(
+      Expense.categoryBills,
+      cycle: cycle,
+    ).map((e) => e.reason.trim().toLowerCase()).toSet();
+
+    final List<UpcomingRecurringBill> upcoming = [];
+    for (final entry in latestTemplateByReason.entries) {
+      if (paidKeysInCycle.contains(entry.key)) continue;
+      final dismissKey = '${cycle.key}::${entry.key}';
+      if (_dismissedUpcomingBillKeys.contains(dismissKey)) continue;
+
+      final template = entry.value;
+      upcoming.add(
+        UpcomingRecurringBill(
+          reason: template.reason,
+          estimatedAmount: template.amount,
+          defaultSpender: template.spenderName,
+          defaultCreditCard: template.creditCardUsed,
+          lastPaidDate: template.timestamp,
+        ),
+      );
+    }
+
+    upcoming.sort((a, b) => b.estimatedAmount.compareTo(a.estimatedAmount));
+    return upcoming;
+  }
+
+  List<UpcomingRecurringBill> get upcomingRecurringBillsForCurrentCycle =>
+      upcomingRecurringBillsForCycle(currentCycle);
+
+  double get reservedRecurringBillsTotal => upcomingRecurringBillsForCurrentCycle
+      .fold(0.0, (sum, item) => sum + item.estimatedAmount);
+
+  double get safeToSpendRemaining =>
+      currentCycleBudget - currentCycleTotal - reservedRecurringBillsTotal;
+
+  double get dailySafeToSpend {
+    final daysLeft = currentCycle.daysRemainingFrom(now);
+    if (safeToSpendRemaining <= 0 || daysLeft <= 0) return 0.0;
+    return safeToSpendRemaining / daysLeft;
+  }
+
+  void dismissUpcomingRecurringBill(BillingCycle cycle, String reason) {
+    _dismissedUpcomingBillKeys.add(
+      '${cycle.key}::${reason.trim().toLowerCase()}',
+    );
+    notifyListeners();
+  }
 
   double get royCurrentCycleTotal =>
       personTotalForCycle(Expense.spenderRoy, currentCycle);

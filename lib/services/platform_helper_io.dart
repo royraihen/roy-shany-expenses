@@ -11,6 +11,10 @@ Future<String?> loadWebPairingPassword() async => null;
 
 Future<void> saveWebPairingPassword(String password) async {}
 
+Future<String?> loadWebBudgetConfigJson() async => null;
+
+Future<void> saveWebBudgetConfigJson(String jsonStr) async {}
+
 String? consumeInitialWebSyncParam() => null;
 
 Future<void> triggerWebNotification({
